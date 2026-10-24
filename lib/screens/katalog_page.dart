@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../widgets/inventa_widgets.dart';
 import 'detail_alat_page.dart';
+import 'form_pengajuan_pinjam_page.dart';
+import 'profil_page.dart';
 
 /// Alias untuk kompatibilitas kode hasil ekspor Figma
 typedef KatalogAlatUKM = KatalogPage;
@@ -59,9 +61,11 @@ class AlatItem {
 class KatalogPage extends StatefulWidget {
   const KatalogPage({
     super.key,
+    this.user,
     this.onLogout,
   });
 
+  final Map<String, dynamic>? user;
   final VoidCallback? onLogout;
 
   @override
@@ -404,7 +408,18 @@ class _KatalogPageState extends State<KatalogPage> {
           alat: alat,
           onPinjamTap: () {
             if (alat.isAvailable) {
-              _showPinjamDialog(alat);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => FormPengajuanPinjamPage(
+                    namaAlat: alat.displayName,
+                    namaUkm: alat.ukm,
+                    biayaSewa: alat.rentalFee,
+                    fotoUrl: alat.imageUrl,
+                    fallbackIcon: alat.fallbackIcon,
+                  ),
+                ),
+              );
             } else {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -422,11 +437,17 @@ class _KatalogPageState extends State<KatalogPage> {
   }
 
   void _showPinjamDialog(AlatItem alat) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _AjukanPinjamSheet(alat: alat),
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => FormPengajuanPinjamPage(
+          namaAlat: alat.displayName,
+          namaUkm: alat.ukm,
+          biayaSewa: alat.rentalFee,
+          fotoUrl: alat.imageUrl,
+          fallbackIcon: alat.fallbackIcon,
+        ),
+      ),
     );
   }
 
@@ -1485,7 +1506,19 @@ class _KatalogPageState extends State<KatalogPage> {
         indicatorColor: const Color(0xFFD6E3FF),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (index) {
-          setState(() => _currentTabIndex = index);
+          if (index == 3) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => ProfilPage(
+                  user: widget.user,
+                  onLogout: widget.onLogout,
+                ),
+              ),
+            );
+          } else {
+            setState(() => _currentTabIndex = index);
+          }
         },
         destinations: const [
           NavigationDestination(

@@ -87,9 +87,32 @@ void main() {
     await tester.tap(detailButton);
     await tester.pumpAndSettle();
 
-    // Periksa bahwa modal sheet detail terbuka
-    expect(find.text('Deskripsi Alat'), findsOneWidget);
-    expect(find.text('Spesifikasi Teknis & Kelengkapan'), findsOneWidget);
+    // Periksa bahwa halaman Detail Alat terbuka sesuai desain baru
+    expect(find.text('Detail Alat'), findsOneWidget);
+    expect(find.text('Sony Alpha A7 III Full-Frame Mirrorless'), findsOneWidget);
+    expect(find.text('Asset ID: #CAM-03'), findsOneWidget);
+    expect(find.text('Isi Barang Yang Dipinjamkan'), findsOneWidget);
+    expect(find.text('Bodi Kamera A7 III'), findsOneWidget);
+    expect(find.text('Ketentuan Peminjaman'), findsOneWidget);
+    expect(find.text('Ajukan Peminjaman'), findsOneWidget);
+    expect(find.text('Tanya'), findsOneWidget);
+
+    // Ketuk tombol Tanya untuk membuka dialog bantuan
+    await tester.tap(find.text('Tanya'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pusat Bantuan & Pertanyaan Alat'), findsOneWidget);
+
+    // Tutup dialog tanya
+    await tester.tap(find.text('Tutup & Hubungi Sekretariat'));
+    await tester.pumpAndSettle();
+
+    // Ketuk tombol Ajukan Peminjaman
+    await tester.tap(find.text('Ajukan Peminjaman'));
+    await tester.pumpAndSettle();
+    expect(find.text('Form Pengajuan Pinjam'), findsOneWidget);
+    expect(find.text('Data Pemohon'), findsOneWidget);
+    expect(find.text('Jadwal & Rencana Peminjaman'), findsOneWidget);
+    expect(find.text('Kirim Pengajuan Peminjaman'), findsOneWidget);
   });
 }
 

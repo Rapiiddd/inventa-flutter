@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'form_pengajuan_pinjam_page.dart';
 import 'katalog_page.dart';
 
 /// Halaman Detail Alat INVENTA
@@ -936,7 +937,24 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
               child: SizedBox(
                 height: 48,
                 child: ElevatedButton.icon(
-                  onPressed: widget.onPinjamTap,
+                  onPressed: () {
+                    if (widget.onPinjamTap != null) {
+                      widget.onPinjamTap!();
+                    } else if (alat.isAvailable) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => FormPengajuanPinjamPage(
+                            namaAlat: alat.displayName,
+                            namaUkm: alat.ukm,
+                            biayaSewa: alat.rentalFee,
+                            fotoUrl: alat.imageUrl,
+                            fallbackIcon: alat.fallbackIcon,
+                          ),
+                        ),
+                      );
+                    }
+                  },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: alat.isAvailable
                         ? const Color(0xFFE65100)

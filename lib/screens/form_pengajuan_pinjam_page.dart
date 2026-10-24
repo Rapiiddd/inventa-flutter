@@ -1,0 +1,1541 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+
+import '../widgets/inventa_widgets.dart';
+
+/// Halaman Form Pengajuan Peminjaman Alat UKM INVENTA.
+/// Menampilkan data pemohon terverifikasi, jadwal operasional pengambilan &
+/// pengembalian, alasan peminjaman, serta berkas pendukung KTM/SPJ.
+class FormPengajuanPinjamPage extends StatefulWidget {
+  const FormPengajuanPinjamPage({
+    super.key,
+    this.namaAlat = 'Sony Alpha A7 III + 24–70mm',
+    this.namaUkm = 'UKM Fotografi Polines',
+    this.biayaSewa = 'Rp 0',
+    this.fotoUrl,
+    this.fallbackIcon = Icons.camera_alt_rounded,
+    this.namaPemohon = 'Achmad Hanafi',
+    this.nim = '3.34.21.1.01',
+    this.programStudi = 'D3 Teknik Telekomunikasi',
+    this.onSubmit,
+  });
+
+  final String namaAlat;
+  final String namaUkm;
+  final String biayaSewa;
+  final String? fotoUrl;
+  final IconData? fallbackIcon;
+  final String namaPemohon;
+  final String nim;
+  final String programStudi;
+  final Future<void> Function(Map<String, dynamic> data)? onSubmit;
+
+  @override
+  State<FormPengajuanPinjamPage> createState() =>
+      _FormPengajuanPinjamPageState();
+}
+
+class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _whatsAppController;
+  late final TextEditingController _alasanController;
+  final FocusNode _whatsAppFocusNode = FocusNode();
+
+  late DateTime _pickupDate;
+  late TimeOfDay _pickupTime;
+  late DateTime _returnDate;
+  late TimeOfDay _returnTime;
+
+  bool _agreedToTerms = true;
+  bool _isSubmitting = false;
+
+  String _fileName = 'KTM_Achmad_Hanafi.pdf';
+  String _fileSize = '1.4 MB';
+  bool _hasSpj = false;
+  final String _spjName = 'SPJ_Kegiatan_Delegasi.pdf';
+  final String _spjSize = '1.8 MB';
+
+  late final TapGestureRecognizer _sopTapRecognizer;
+
+  @override
+  void initState() {
+    super.initState();
+    _whatsAppController = TextEditingController(text: '+62 812-3456-7890');
+    _alasanController = TextEditingController(
+      text:
+          'Untuk keperluan dokumentasi liputan kontingen delegasi lomba Dies Natalis Polines ke-44 di Gedung Serba Guna selama 2 hari.',
+    );
+
+    // Default jadwal sesuai desain mock referensi
+    _pickupDate = DateTime(2026, 9, 26);
+    _pickupTime = const TimeOfDay(hour: 8, minute: 30);
+    _returnDate = DateTime(2026, 9, 28);
+    _returnTime = const TimeOfDay(hour: 16, minute: 0);
+
+    _sopTapRecognizer = TapGestureRecognizer()..onTap = _showSopDialog;
+  }
+
+  @override
+  void dispose() {
+    _whatsAppController.dispose();
+    _alasanController.dispose();
+    _whatsAppFocusNode.dispose();
+    _sopTapRecognizer.dispose();
+    super.dispose();
+  }
+
+  // --- Helper Format Bahasa Indonesia (Tanpa package intl) ---
+  String _formatIndonesianDate(DateTime dt) {
+    const days = [
+      '',
+      'Senin',
+      'Selasa',
+      'Rabu',
+      'Kamis',
+      'Jumat',
+      'Sabtu',
+      'Minggu',
+    ];
+    const months = [
+      '',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    final dayName = days[dt.weekday];
+    final monthName = months[dt.month];
+    return '$dayName, ${dt.day} $monthName ${dt.year}';
+  }
+
+  String _formatTimeWib(TimeOfDay t) {
+    final hour = t.hour.toString().padLeft(2, '0');
+    final minute = t.minute.toString().padLeft(2, '0');
+    return '$hour:$minute WIB (Sekretariat Gedung PKM)';
+  }
+
+  int get _durasiHari {
+    final d1 = DateTime(_pickupDate.year, _pickupDate.month, _pickupDate.day);
+    final d2 = DateTime(_returnDate.year, _returnDate.month, _returnDate.day);
+    final diff = d2.difference(d1).inDays;
+    return diff > 0 ? diff : 1;
+  }
+
+  bool _isTimeWithinOperasional(TimeOfDay t) {
+    final minutes = t.hour * 60 + t.minute;
+    // Jam buka operasional: 08:00 (480 mnt) s/d 16:30 (990 mnt)
+    return minutes >= 480 && minutes <= 990;
+  }
+
+  bool get _isWhatsAppValid {
+    final text = _whatsAppController.text.trim();
+    if (text.isEmpty) return false;
+    final digits = text.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 10) return false;
+    return text.startsWith('+62') || text.startsWith('08');
+  }
+
+  bool get _isAlasanValid {
+    return _alasanController.text.trim().length >= 20;
+  }
+
+  bool get _isJadwalValid {
+    final pickup = DateTime(
+      _pickupDate.year,
+      _pickupDate.month,
+      _pickupDate.day,
+      _pickupTime.hour,
+      _pickupTime.minute,
+    );
+    final returnDt = DateTime(
+      _returnDate.year,
+      _returnDate.month,
+      _returnDate.day,
+      _returnTime.hour,
+      _returnTime.minute,
+    );
+
+    if (!returnDt.isAfter(pickup)) return false;
+    if (!_isTimeWithinOperasional(_pickupTime)) return false;
+    if (!_isTimeWithinOperasional(_returnTime)) return false;
+    return true;
+  }
+
+  bool get _isFormReady =>
+      _isWhatsAppValid && _isAlasanValid && _isJadwalValid && _agreedToTerms;
+
+  Future<void> _pickPickupDateTime() async {
+    final now = DateTime.now();
+    final firstDate = _pickupDate.isBefore(now)
+        ? _pickupDate
+        : DateTime(now.year, now.month, now.day);
+    final lastDate = DateTime(now.year + 2);
+
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: _pickupDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      helpText: 'PILIH TANGGAL PENGAMBILAN',
+    );
+    if (pickedDate == null || !mounted) return;
+
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: _pickupTime,
+      helpText: 'PILIH JAM PENGAMBILAN (08:00 - 16:30 WIB)',
+    );
+    if (pickedTime == null || !mounted) return;
+
+    if (!_isTimeWithinOperasional(pickedTime)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Jam operasional pengambilan hanya dibuka pukul 08:00 - 16:30 WIB.',
+          ),
+          backgroundColor: InventaColors.error,
+        ),
+      );
+    }
+
+    setState(() {
+      _pickupDate = pickedDate;
+      _pickupTime = pickedTime;
+
+      // Jika tanggal pengembalian sebelum tanggal pengambilan baru, geser otomatis
+      final currentPickup = DateTime(
+        _pickupDate.year,
+        _pickupDate.month,
+        _pickupDate.day,
+        _pickupTime.hour,
+        _pickupTime.minute,
+      );
+      final currentReturn = DateTime(
+        _returnDate.year,
+        _returnDate.month,
+        _returnDate.day,
+        _returnTime.hour,
+        _returnTime.minute,
+      );
+      if (!currentReturn.isAfter(currentPickup)) {
+        _returnDate = _pickupDate.add(const Duration(days: 2));
+      }
+    });
+  }
+
+  Future<void> _pickReturnDateTime() async {
+    final firstDate = DateTime(
+      _pickupDate.year,
+      _pickupDate.month,
+      _pickupDate.day,
+    );
+    final lastDate = DateTime(DateTime.now().year + 2);
+
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: _returnDate.isBefore(firstDate) ? firstDate : _returnDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      helpText: 'PILIH TANGGAL PENGEMBALIAN',
+    );
+    if (pickedDate == null || !mounted) return;
+
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: _returnTime,
+      helpText: 'PILIH JAM PENGEMBALIAN (08:00 - 16:30 WIB)',
+    );
+    if (pickedTime == null || !mounted) return;
+
+    final newReturn = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      pickedTime.hour,
+      pickedTime.minute,
+    );
+    final pickup = DateTime(
+      _pickupDate.year,
+      _pickupDate.month,
+      _pickupDate.day,
+      _pickupTime.hour,
+      _pickupTime.minute,
+    );
+
+    if (!newReturn.isAfter(pickup)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Waktu pengembalian harus setelah waktu pengambilan alat.',
+          ),
+          backgroundColor: InventaColors.error,
+        ),
+      );
+      return;
+    }
+
+    if (!_isTimeWithinOperasional(pickedTime)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Jam operasional pengembalian hanya dibuka pukul 08:00 - 16:30 WIB.',
+          ),
+          backgroundColor: InventaColors.error,
+        ),
+      );
+    }
+
+    setState(() {
+      _returnDate = pickedDate;
+      _returnTime = pickedTime;
+    });
+  }
+
+  void _showSopDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.rule_folder_outlined, color: Color(0xFF07549F)),
+              SizedBox(width: 8),
+              Text(
+                'SOP Peminjaman Alat Polines',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          content: const SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '1. Peminjam wajib civitas akademika aktif Polines dengan KTM yang valid.\n'
+                  '2. Pengambilan dan pengembalian dilakukan di Sekretariat UKM Gedung PKM sesuai jam kerja (08:00 - 16:30 WIB).\n'
+                  '3. Peminjam wajib memeriksa kelengkapan unit bersama pengurus UKM saat serah terima.\n'
+                  '4. Segala kerusakan atau kehilangan barang menjadi tanggung jawab penuh peminjam untuk mengganti unit yang setara.\n'
+                  '5. Keterlambatan pengembalian tanpa konfirmasi dapat dikenakan penangguhan izin peminjaman.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.5,
+                    color: Color(0xFF334155),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Mengerti & Tutup'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _simulateChangeFile() {
+    setState(() {
+      if (_fileName.startsWith('KTM')) {
+        _fileName = 'Surat_Pengantar_Jurusan_Telekomunikasi.pdf';
+        _fileSize = '2.3 MB';
+      } else {
+        _fileName = 'KTM_Achmad_Hanafi.pdf';
+        _fileSize = '1.4 MB';
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Berkas berhasil diperbarui: $_fileName'),
+        backgroundColor: InventaColors.success,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _toggleSpjFile() {
+    setState(() {
+      _hasSpj = !_hasSpj;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _hasSpj
+              ? 'Berkas pendukung SPJ ditambahkan: $_spjName'
+              : 'Berkas pendukung SPJ dihapus.',
+        ),
+        backgroundColor: const Color(0xFF07549F),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _submitPengajuan() async {
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) return;
+    if (!_isFormReady) return;
+
+    setState(() => _isSubmitting = true);
+
+    final payload = {
+      'nama_alat': widget.namaAlat,
+      'nama_ukm': widget.namaUkm,
+      'biaya_sewa': widget.biayaSewa,
+      'nama_pemohon': widget.namaPemohon,
+      'nim': widget.nim,
+      'program_studi': widget.programStudi,
+      'no_whatsapp': _whatsAppController.text.trim(),
+      'tgl_pengambilan': _pickupDate.toIso8601String(),
+      'jam_pengambilan': '${_pickupTime.hour}:${_pickupTime.minute}',
+      'tgl_pengembalian': _returnDate.toIso8601String(),
+      'jam_pengembalian': '${_returnTime.hour}:${_returnTime.minute}',
+      'durasi_hari': _durasiHari,
+      'alasan_peminjaman': _alasanController.text.trim(),
+      'berkas_ktm': _fileName,
+      'berkas_spj': _hasSpj ? _spjName : null,
+    };
+
+    try {
+      if (widget.onSubmit != null) {
+        await widget.onSubmit!(payload);
+      } else {
+        // Simulasi latensi kirim data pengajuan
+        await Future.delayed(const Duration(milliseconds: 700));
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pengajuan berhasil dikirim'),
+          backgroundColor: Color(0xFF08745A),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      Navigator.pop(context);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Terjadi kesalahan saat mengirim pengajuan.'),
+            backgroundColor: InventaColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF1F5FC),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(
+            Icons.arrow_back_rounded,
+            color: Color(0xFF111C2D),
+          ),
+          onPressed: () => Navigator.maybePop(context),
+        ),
+        title: const Text(
+          'Form Pengajuan Pinjam',
+          style: TextStyle(
+            color: Color(0xFF111C2D),
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actions: [
+          Container(
+            margin: const EdgeInsets.only(right: 14),
+            width: 34,
+            height: 34,
+            decoration: const BoxDecoration(
+              color: Color(0xFF0D5BB5),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.person_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            color: const Color(0xFFEDF2F7),
+            height: 1,
+          ),
+        ),
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: Form(
+            key: _formKey,
+            onChanged: () => setState(() {}),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. KARTU RINGKASAN ALAT
+                _buildRingkasanAlatCard(),
+                const SizedBox(height: 14),
+
+                // 2. KARTU DATA PEMOHON
+                _buildDataPemohonCard(),
+                const SizedBox(height: 14),
+
+                // 3. KARTU JADWAL & RENCANA PEMINJAMAN
+                _buildJadwalCard(),
+                const SizedBox(height: 14),
+
+                // 4. KARTU KEPERLUAN & BERKAS PENDUKUNG
+                _buildKeperluanDanBerkasCard(),
+                const SizedBox(height: 14),
+
+                // 5. KARTU PERSETUJUAN
+                _buildPersetujuanCard(),
+                const SizedBox(height: 18),
+
+                // 6. TOMBOL KIRIM PENGAJUAN (ORANYE GRADASI)
+                _buildSubmitButton(),
+                const SizedBox(height: 10),
+
+                // 7. TOMBOL BATAL & KEMBALI
+                Center(
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text(
+                      'Batal & Kembali ke Katalog',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 1. Kartu Ringkasan Alat
+  Widget _buildRingkasanAlatCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2852),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Foto Alat
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: 72,
+              height: 72,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFF0F2648),
+                    Color(0xFF0A192F),
+                  ],
+                ),
+              ),
+              child: widget.fotoUrl != null
+                  ? Image.network(
+                      widget.fotoUrl!,
+                      fit: BoxFit.contain,
+                      errorBuilder: (ctx, err, st) {
+                        return Center(
+                          child: Icon(
+                            widget.fallbackIcon ?? Icons.camera_alt_rounded,
+                            size: 34,
+                            color: Colors.white,
+                          ),
+                        );
+                      },
+                    )
+                  : Center(
+                      child: Icon(
+                        widget.fallbackIcon ?? Icons.camera_alt_rounded,
+                        size: 34,
+                        color: Colors.white,
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(width: 14),
+
+          // Detail Singkat
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.namaAlat,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF111C2D),
+                    height: 1.25,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.camera_alt_outlined,
+                      size: 13,
+                      color: Color(0xFF15558E),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        widget.namaUkm,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF15558E),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Biaya Sewa',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+                Text(
+                  widget.biayaSewa,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF08745A),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 2. Kartu Data Pemohon
+  Widget _buildDataPemohonCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2852),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header Row
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.shield_outlined,
+                    size: 18,
+                    color: Color(0xFF15558E),
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    'Data Pemohon',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF111C2D),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 14,
+                    color: Color(0xFF08745A),
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'Terverifikasi',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF08745A),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Kotak Biru Muda Data Mahasiswa
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF4FE),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              children: [
+                _buildInfoRow('Nama Mahasiswa', widget.namaPemohon),
+                const SizedBox(height: 8),
+                _buildInfoRow('NIM', widget.nim),
+                const SizedBox(height: 8),
+                _buildInfoRow('Program Studi', widget.programStudi),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Field Nomor WhatsApp Aktif
+          const Text(
+            'Nomor WhatsApp Aktif',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF111C2D),
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _whatsAppController,
+            focusNode: _whatsAppFocusNode,
+            keyboardType: TextInputType.phone,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF1E293B),
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: const Color(0xFFF8FAFC),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
+              prefixIcon: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 17,
+                  color: Color(0xFF08745A),
+                ),
+              ),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 36,
+                minHeight: 36,
+              ),
+              suffixIcon: IconButton(
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  size: 17,
+                  color: Color(0xFF64748B),
+                ),
+                onPressed: () => _whatsAppFocusNode.requestFocus(),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFF07549F), width: 1.4),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: InventaColors.error),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: InventaColors.error, width: 1.4),
+              ),
+            ),
+            validator: (value) {
+              final text = value?.trim() ?? '';
+              if (text.isEmpty) return 'Nomor WhatsApp wajib diisi.';
+              if (!text.startsWith('+62') && !text.startsWith('08')) {
+                return 'Format nomor harus diawali +62 atau 08.';
+              }
+              final digits = text.replaceAll(RegExp(r'\D'), '');
+              if (digits.length < 10) {
+                return 'Nomor WhatsApp minimal 10 digit angka.';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Nomor untuk dihubungi admin UKM',
+            style: TextStyle(
+              fontSize: 11,
+              color: Color(0xFF64748B),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            color: Color(0xFF64748B),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF111C2D),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 3. Kartu Jadwal & Rencana Peminjaman
+  Widget _buildJadwalCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2852),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF4FE),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Icon(
+                  Icons.calendar_month_rounded,
+                  size: 15,
+                  color: Color(0xFF15558E),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'Jadwal & Rencana Peminjaman',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF111C2D),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // Tanggal & Jam Pengambilan
+          const Text(
+            'Tanggal & Jam Pengambilan',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF475569),
+            ),
+          ),
+          const SizedBox(height: 6),
+          InkWell(
+            onTap: _pickPickupDateTime,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0F4FA),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.calendar_today_outlined,
+                    size: 17,
+                    color: Color(0xFF15558E),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _formatIndonesianDate(_pickupDate),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF111C2D),
+                          ),
+                        ),
+                        Text(
+                          _formatTimeWib(_pickupTime),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: Color(0xFF475569),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: Color(0xFF64748B),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Row(
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 13,
+                color: Color(0xFF15558E),
+              ),
+              SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  'Jam buka operasional UKM: 08:00 - 16:30 WIB',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF475569),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // Rencana Pengembalian
+          const Text(
+            'Rencana Pengembalian',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF475569),
+            ),
+          ),
+          const SizedBox(height: 6),
+          InkWell(
+            onTap: _pickReturnDateTime,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0F4FA),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.calendar_today_outlined,
+                    size: 17,
+                    color: Color(0xFF15558E),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _formatIndonesianDate(_returnDate),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF111C2D),
+                          ),
+                        ),
+                        Text(
+                          _formatTimeWib(_returnTime),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: Color(0xFF475569),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: Color(0xFF64748B),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Chip Durasi Terhitung Otomatis
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE5EDFC),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.timelapse_rounded,
+                  size: 15,
+                  color: Color(0xFF15558E),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Durasi: $_durasiHari Hari',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF15558E),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 4. Kartu Keperluan & Berkas Pendukung
+  Widget _buildKeperluanDanBerkasCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2852),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF4FE),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Icon(
+                  Icons.assignment_outlined,
+                  size: 15,
+                  color: Color(0xFF15558E),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'Keperluan & Berkas Pendukung',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF111C2D),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // Textarea Alasan Peminjaman
+          const Text(
+            'Alasan Peminjaman',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF475569),
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _alasanController,
+            maxLines: 3,
+            style: const TextStyle(
+              fontSize: 12,
+              color: Color(0xFF334155),
+              height: 1.4,
+            ),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: const Color(0xFFEFF4FE),
+              contentPadding: const EdgeInsets.all(12),
+              hintText: 'Tuliskan alasan peminjaman alat secara spesifik...',
+              hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFFD6E4FF)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFF07549F), width: 1.4),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: InventaColors.error),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: InventaColors.error, width: 1.4),
+              ),
+            ),
+            validator: (value) {
+              final text = value?.trim() ?? '';
+              if (text.isEmpty) return 'Alasan peminjaman wajib diisi.';
+              if (text.length < 20) {
+                return 'Tuliskan alasan peminjaman minimal 20 karakter.';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 14),
+
+          // Berkas KTM / Surat Pengantar
+          const Text(
+            'Surat Pengantar / KTM (Maks. 5 MB)',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF475569),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF4FE),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFD6E4FF)),
+            ),
+            child: Row(
+              children: [
+                // Ikon PDF Merah
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFDE8E8),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.picture_as_pdf_outlined,
+                    color: Color(0xFFDC2626),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+
+                // Nama File & Status
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _fileName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF111C2D),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.check_rounded,
+                            size: 13,
+                            color: Color(0xFF08745A),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '$_fileSize • ',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF08745A),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Text(
+                            'Terunggah',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF08745A),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Ikon Ganti Berkas (Simulasi)
+                IconButton(
+                  tooltip: 'Ganti berkas',
+                  icon: const Icon(
+                    Icons.sync_rounded,
+                    size: 19,
+                    color: Color(0xFF64748B),
+                  ),
+                  onPressed: _simulateChangeFile,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // Berkas SPJ Opsional (Jika Ditambahkan)
+          if (_hasSpj) ...[
+            Container(
+              padding: const EdgeInsets.all(10),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF4FE),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFD6E4FF)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFDE8E8),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.picture_as_pdf_outlined,
+                      color: Color(0xFFDC2626),
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _spjName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF111C2D),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.check_rounded,
+                              size: 13,
+                              color: Color(0xFF08745A),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              '$_spjSize • ',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF08745A),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const Text(
+                              'Terunggah',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF08745A),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Hapus berkas SPJ',
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: Color(0xFF64748B),
+                    ),
+                    onPressed: _toggleSpjFile,
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Tombol Tambah Berkas Pendukung (SPJ)
+          InkWell(
+            onTap: _toggleSpjFile,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF4FE),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFD3E2FB)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    _hasSpj
+                        ? Icons.check_circle_rounded
+                        : Icons.add_circle_outline_rounded,
+                    size: 16,
+                    color: const Color(0xFF15558E),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _hasSpj
+                        ? 'Berkas SPJ Telah Ditambahkan'
+                        : 'Tambah Berkas Pendukung (SPJ)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF15558E),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 5. Kartu Persetujuan & SOP
+  Widget _buildPersetujuanCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2852),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(10, 12, 14, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Checkbox(
+            value: _agreedToTerms,
+            activeColor: const Color(0xFF004AA0),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+            onChanged: (val) {
+              setState(() {
+                _agreedToTerms = val ?? false;
+              });
+            },
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: RichText(
+                text: TextSpan(
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF334155),
+                    height: 1.45,
+                  ),
+                  children: [
+                    const TextSpan(
+                      text:
+                          'Saya bertanggung jawab penuh atas keutuhan, kebersihan, dan ketepatan waktu pengembalian alat inventaris UKM ini sesuai dengan ',
+                    ),
+                    TextSpan(
+                      text: 'SOP Peminjaman Alat Polines',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0D5BB5),
+                        decoration: TextDecoration.underline,
+                      ),
+                      recognizer: _sopTapRecognizer,
+                    ),
+                    const TextSpan(text: '.'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 6. Tombol Kirim Pengajuan (Oranye Gradien)
+  Widget _buildSubmitButton() {
+    final isEnabled = _isFormReady && !_isSubmitting;
+
+    return Container(
+      height: 48,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: isEnabled
+            ? const LinearGradient(
+                colors: [Color(0xFFE58A00), Color(0xFFEF520A)],
+              )
+            : null,
+        color: isEnabled ? null : const Color(0xFFCBD5E1),
+        boxShadow: isEnabled
+            ? const [
+                BoxShadow(
+                  color: Color(0x33EF520A),
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
+                ),
+              ]
+            : null,
+      ),
+      child: ElevatedButton.icon(
+        onPressed: isEnabled ? _submitPengajuan : null,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          disabledBackgroundColor: Colors.transparent,
+          shadowColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          disabledForegroundColor: Colors.white.withValues(alpha: 0.8),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+        icon: _isSubmitting
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: Colors.white,
+                ),
+              )
+            : const Icon(
+                Icons.send_rounded,
+                size: 16,
+                color: Colors.white,
+              ),
+        label: Text(
+          _isSubmitting
+              ? 'Mengirim Pengajuan...'
+              : 'Kirim Pengajuan Peminjaman',
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+}
