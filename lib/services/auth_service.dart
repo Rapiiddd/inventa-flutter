@@ -31,7 +31,7 @@ class AuthService {
     required String email,
     required String password,
   }) async {
-    final uri = Uri.parse('$_baseUrl/auth/login');
+    final uri = Uri.parse('$_baseUrl/login');
     late final http.Response response;
 
     try {
@@ -42,7 +42,7 @@ class AuthService {
               'Accept': 'application/json',
               'Content-Type': 'application/json',
             },
-            body: jsonEncode({'email': email, 'password': password}),
+            body: jsonEncode({'email': email, 'password': password, 'device_name': 'inventa-mobile'}),
           )
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {

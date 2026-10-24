@@ -6,6 +6,9 @@ import 'screens/katalog_page.dart';
 import 'screens/login_page.dart';
 import 'screens/otp_page.dart';
 import 'screens/register_page.dart';
+import 'services/auth_service.dart';
+
+final _authService = AuthService(baseUrl: 'http://127.0.0.1:8000/api');
 
 void main() {
   runApp(const InventaApp());
@@ -58,6 +61,10 @@ class _InventaHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LoginPage(
+      authService: _authService,
+      onAuthenticated: (session) {
+        debugPrint('Login berhasil! Token autentikasi: ${session.accessToken}');
+      },
       onLoginSuccess: () {
         Navigator.push(
           context,
