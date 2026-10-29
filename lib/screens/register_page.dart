@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../widgets/inventa_widgets.dart';
 
@@ -12,6 +14,9 @@ class RegisterData {
     required this.email,
     required this.whatsapp,
     required this.password,
+    this.ktmBytes,
+    this.ktmFileName,
+    this.ktmFileSize,
   });
 
   final String fullName;
@@ -22,6 +27,22 @@ class RegisterData {
   /// Format internasional, mis. +6281234567890.
   final String whatsapp;
   final String password;
+
+  final Uint8List? ktmBytes;
+  final String? ktmFileName;
+  final int? ktmFileSize;
+
+  Map<String, dynamic> toMap() => {
+        'fullName': fullName,
+        'nim': nim,
+        'studyProgram': studyProgram,
+        'email': email,
+        'whatsapp': whatsapp,
+        'password': password,
+        'ktmBytes': ktmBytes,
+        'ktmFileName': ktmFileName,
+        'ktmFileSize': ktmFileSize,
+      };
 }
 
 class RegisterPage extends StatefulWidget {
@@ -30,14 +51,7 @@ class RegisterPage extends StatefulWidget {
     required this.onOtpSent,
     required this.onTermsTap,
     this.onSubmit,
-    this.studyPrograms = defaultStudyPrograms,
   });
-
-  /// Daftar sementara. Lengkapi atau ambil dari API nanti.
-  static const defaultStudyPrograms = [
-    'D3 Teknik Telekomunikasi - Teknik Elektro',
-    'D3 Teknik Informatika - Teknik Elektro',
-  ];
 
   /// Dipanggil setelah [onSubmit] sukses; membawa email untuk halaman OTP.
   final ValueChanged<String> onOtpSent;
@@ -45,8 +59,6 @@ class RegisterPage extends StatefulWidget {
 
   /// Return null jika sukses, atau pesan error. Biarkan null saat UI saja.
   final Future<String?> Function(RegisterData data)? onSubmit;
-
-  final List<String> studyPrograms;
 
   @override
   State<RegisterPage> createState() => _RegisterPageState();
@@ -56,6 +68,7 @@ class _RegisterPageState extends State<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
   final _nameC = TextEditingController();
   final _nimC = TextEditingController();
+  final _studyProgramC = TextEditingController();
   final _emailC = TextEditingController();
   final _waC = TextEditingController();
   final _passC = TextEditingController();
@@ -64,17 +77,22 @@ class _RegisterPageState extends State<RegisterPage> {
   late final TapGestureRecognizer _termsTap = TapGestureRecognizer()
     ..onTap = () => widget.onTermsTap();
 
-  String? _studyProgram;
   bool _passVisible = false;
   bool _confirmVisible = false;
   bool _agreed = false;
   bool _showTermsError = false;
   bool _isLoading = false;
 
+  Uint8List? _ktmBytes;
+  String? _ktmFileName;
+  int? _ktmFileSize;
+  String? _ktmError;
+
   @override
   void dispose() {
     _nameC.dispose();
     _nimC.dispose();
+    _studyProgramC.dispose();
     _emailC.dispose();
     _waC.dispose();
     _passC.dispose();
@@ -89,11 +107,178 @@ class _RegisterPageState extends State<RegisterPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  String _formatFileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB';
+  }
+
+  Future<void> _pickKtm(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 90,
+      );
+      if (picked == null) return;
+
+      final bytes = await picked.readAsBytes();
+      final name = picked.name;
+      final lowerName = name.toLowerCase();
+
+      final hasValidExt = lowerName.endsWith('.jpg') ||
+          lowerName.endsWith('.jpeg') ||
+          lowerName.endsWith('.png');
+
+      bool isValidFormat = hasValidExt;
+      if (!isValidFormat && bytes.length >= 4) {
+        final isJpg = bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+        final isPng = bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+        isValidFormat = isJpg || isPng;
+      }
+
+      if (!isValidFormat) {
+        setState(() {
+          _ktmError = 'Foto maksimal 2 MB (JPG/PNG).';
+        });
+        return;
+      }
+
+      const maxBytes = 2 * 1024 * 1024;
+      if (bytes.lengthInBytes > maxBytes) {
+        setState(() {
+          _ktmError = 'Foto maksimal 2 MB (JPG/PNG).';
+        });
+        return;
+      }
+
+      setState(() {
+        _ktmBytes = bytes;
+        _ktmFileName = name.isNotEmpty ? name : 'KTM_Mahasiswa.jpg';
+        _ktmFileSize = bytes.lengthInBytes;
+        _ktmError = null;
+      });
+    } catch (e) {
+      setState(() {
+        _ktmError = 'Gagal memilih gambar: $e';
+      });
+    }
+  }
+
+  void _showKtmSourcePicker() {
+    if (kIsWeb) {
+      _pickKtm(ImageSource.gallery);
+      return;
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      backgroundColor: Colors.white,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Unggah Foto KTM',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: InventaColors.textDark,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 12),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F1FC),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.photo_library_outlined,
+                    color: InventaColors.primary,
+                    size: 20,
+                  ),
+                ),
+                title: const Text(
+                  'Pilih dari Galeri',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  'Format JPG/PNG, maks. 2 MB',
+                  style: TextStyle(fontSize: 11, color: InventaColors.textMuted),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickKtm(ImageSource.gallery);
+                },
+              ),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F1FC),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.camera_alt_outlined,
+                    color: InventaColors.primary,
+                    size: 20,
+                  ),
+                ),
+                title: const Text(
+                  'Ambil Foto',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  'Gunakan kamera perangkat',
+                  style: TextStyle(fontSize: 11, color: InventaColors.textMuted),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickKtm(ImageSource.camera);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     final formValid = _formKey.currentState!.validate();
-    setState(() => _showTermsError = !_agreed);
-    if (!formValid || !_agreed) return;
+    final ktmValid = _ktmBytes != null;
+
+    setState(() {
+      _showTermsError = !_agreed;
+      if (!ktmValid) {
+        _ktmError = 'KTM wajib diunggah.';
+      }
+    });
+
+    if (!formValid || !_agreed || !ktmValid) return;
 
     final onSubmit = widget.onSubmit;
     if (onSubmit == null) {
@@ -104,10 +289,13 @@ class _RegisterPageState extends State<RegisterPage> {
     final data = RegisterData(
       fullName: _nameC.text.trim(),
       nim: _nimC.text.trim(),
-      studyProgram: _studyProgram!,
+      studyProgram: _studyProgramC.text.trim(),
       email: _emailC.text.trim().toLowerCase(),
       whatsapp: '+62${_waC.text.trim()}',
       password: _passC.text,
+      ktmBytes: _ktmBytes,
+      ktmFileName: _ktmFileName,
+      ktmFileSize: _ktmFileSize,
     );
 
     setState(() => _isLoading = true);
@@ -202,32 +390,21 @@ class _RegisterPageState extends State<RegisterPage> {
                   asteriskAtEnd: true,
                 ),
                 const SizedBox(height: 9),
-                DropdownButtonFormField<String>(
-                  initialValue: _studyProgram,
-                  isExpanded: true,
-                  borderRadius: BorderRadius.circular(15),
-                  dropdownColor: Colors.white,
-                  icon: const Icon(
-                    Icons.unfold_more_rounded,
-                    color: InventaColors.icon,
-                  ),
-                  style: const TextStyle(
-                    color: InventaColors.textDark,
-                    fontSize: 14,
-                  ),
+                TextFormField(
+                  controller: _studyProgramC,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
                   decoration: inventaInputDecoration(
-                    hintText: 'Pilih program studi',
+                    hintText: 'Contoh: D3 Teknik Informatika - Teknik Elektro',
                     prefixIcon: Icons.account_tree_outlined,
                   ),
-                  items: [
-                    for (final p in widget.studyPrograms)
-                      DropdownMenuItem(
-                        value: p,
-                        child: Text(p, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _studyProgram = v),
-                  validator: (v) => v == null ? 'Pilih program studi.' : null,
+                  validator: (v) {
+                    final s = (v ?? '').trim();
+                    if (s.length < 5) {
+                      return 'Program studi & jurusan wajib diisi.';
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 20),
                 const FieldLabel(
@@ -399,6 +576,8 @@ class _RegisterPageState extends State<RegisterPage> {
                     return null;
                   },
                 ),
+                const SizedBox(height: 16),
+                _buildKtmUploadField(),
                 const SizedBox(height: 22),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -475,6 +654,206 @@ class _RegisterPageState extends State<RegisterPage> {
       ),
     );
   }
+
+  Widget _buildKtmUploadField() {
+    final hasFile = _ktmBytes != null;
+    final isError = _ktmError != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const FieldLabel(
+          'Unggah KTM',
+          isRequired: true,
+          asteriskAtEnd: true,
+        ),
+        const SizedBox(height: 9),
+        if (!hasFile)
+          InkWell(
+            onTap: _showKtmSourcePicker,
+            borderRadius: BorderRadius.circular(12),
+            child: CustomPaint(
+              painter: _DashedBorderPainter(
+                color: isError ? InventaColors.error : const Color(0xFFBAC5D5),
+                strokeWidth: 1.5,
+                radius: 12,
+                dashLength: 6,
+                gapLength: 4,
+              ),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                decoration: BoxDecoration(
+                  color: isError
+                      ? InventaColors.error.withValues(alpha: 0.04)
+                      : InventaColors.field,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: isError
+                            ? InventaColors.error.withValues(alpha: 0.1)
+                            : InventaColors.primary.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.badge_outlined,
+                        size: 24,
+                        color: isError ? InventaColors.error : InventaColors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Ketuk untuk memilih foto KTM',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: InventaColors.textDark,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Format JPG/PNG, maks. 2 MB. Pastikan NIM dan foto terlihat jelas.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: InventaColors.textMuted,
+                        height: 1.3,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isError ? InventaColors.error : const Color(0xFFD6DBE5),
+                width: 1.2,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x06000000),
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(
+                    _ktmBytes!,
+                    width: 54,
+                    height: 54,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _ktmFileName ?? 'KTM_Mahasiswa.jpg',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: InventaColors.textDark,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Text(
+                            _formatFileSize(_ktmFileSize ?? 0),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: InventaColors.textMuted,
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 5),
+                            child: Text(
+                              '•',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: InventaColors.textMuted,
+                              ),
+                            ),
+                          ),
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 13,
+                            color: Color(0xFF12B76A),
+                          ),
+                          const SizedBox(width: 3),
+                          const Text(
+                            'Terunggah',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF08745A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.sync_rounded, size: 20),
+                  color: InventaColors.primary,
+                  tooltip: 'Ganti',
+                  onPressed: _showKtmSourcePicker,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                  color: InventaColors.error,
+                  tooltip: 'Hapus',
+                  onPressed: () {
+                    setState(() {
+                      _ktmBytes = null;
+                      _ktmFileName = null;
+                      _ktmFileSize = null;
+                      _ktmError = null;
+                    });
+                  },
+                ),
+              ],
+            ),
+          ),
+        if (isError)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 4),
+            child: Text(
+              _ktmError!,
+              style: const TextStyle(
+                color: InventaColors.error,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _HelperText extends StatelessWidget {
@@ -522,5 +901,63 @@ class _VisibilityButton extends StatelessWidget {
         size: 22,
       ),
     );
+  }
+}
+
+class _DashedBorderPainter extends CustomPainter {
+  final Color color;
+  final double strokeWidth;
+  final double dashLength;
+  final double gapLength;
+  final double radius;
+
+  _DashedBorderPainter({
+    required this.color,
+    this.strokeWidth = 1.5,
+    this.dashLength = 6.0,
+    this.gapLength = 4.0,
+    this.radius = 12.0,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = strokeWidth
+      ..style = PaintingStyle.stroke;
+
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(
+        strokeWidth / 2,
+        strokeWidth / 2,
+        size.width - strokeWidth,
+        size.height - strokeWidth,
+      ),
+      Radius.circular(radius),
+    );
+
+    final path = Path()..addRRect(rrect);
+    final metrics = path.computeMetrics();
+
+    for (final metric in metrics) {
+      double distance = 0.0;
+      while (distance < metric.length) {
+        final length = (distance + dashLength < metric.length)
+            ? dashLength
+            : metric.length - distance;
+        final extractPath = metric.extractPath(distance, distance + length);
+        canvas.drawPath(extractPath, paint);
+        distance += dashLength + gapLength;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) {
+    return oldDelegate.color != color ||
+        oldDelegate.strokeWidth != strokeWidth ||
+        oldDelegate.radius != radius ||
+        oldDelegate.dashLength != dashLength ||
+        oldDelegate.gapLength != gapLength;
   }
 }

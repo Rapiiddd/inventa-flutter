@@ -28,8 +28,6 @@ void main() {
 
     expect(find.text('Profil Mahasiswa'), findsOneWidget);
     expect(find.text('Achmad Hanafi Vega S.'), findsOneWidget);
-    expect(find.text('SIAK Aktif'), findsOneWidget);
-    expect(find.text('Grade A (Terpercaya)'), findsOneWidget);
     expect(find.text('REKAM JEJAK PEMINJAMAN'), findsOneWidget);
     expect(find.text('14'), findsOneWidget);
     expect(find.text('100%'), findsOneWidget);

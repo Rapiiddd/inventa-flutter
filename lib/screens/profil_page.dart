@@ -669,7 +669,7 @@ class _ProfilPageState extends State<ProfilPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Baris Avatar & Badges
+          // Header Baris Avatar
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -730,75 +730,6 @@ class _ProfilPageState extends State<ProfilPage> {
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(width: 14),
-
-              // Badges
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    // Badge SIAK Aktif
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD1FADF),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF12B76A),
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'SIAK Aktif',
-                            style: GoogleFonts.plusJakartaSans(
-                              color: const Color(0xFF027A48),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-
-                    // Badge Grade A
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE0EAFF),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.verified_user_rounded,
-                            size: 13,
-                            color: Color(0xFF155EEF),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Grade A (Terpercaya)',
-                            style: GoogleFonts.plusJakartaSans(
-                              color: const Color(0xFF155EEF),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ],
           ),

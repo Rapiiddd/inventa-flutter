@@ -434,9 +434,6 @@ class _EditProfilPageState extends State<EditProfilPage> {
               _buildLockedField(
                 label: 'Nomor Induk Mahasiswa (NIM)',
                 value: _nim,
-                badgeText: 'SIAKAD',
-                badgeColor: const Color(0xFFEFF4FE),
-                badgeTextColor: const Color(0xFF1D4ED8),
                 trailingIcon: Icons.lock_outline_rounded,
               ),
               const SizedBox(height: 14),
