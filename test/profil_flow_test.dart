@@ -6,6 +6,7 @@ import 'package:inventa_flutter/screens/edit_profil_page.dart';
 import 'package:inventa_flutter/screens/ganti_kata_sandi_page.dart';
 import 'package:inventa_flutter/screens/kata_sandi_berhasil_page.dart';
 import 'package:inventa_flutter/services/foto_profil_service.dart';
+import 'package:inventa_flutter/services/session_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -21,7 +22,12 @@ void main() {
 
     await tester.pumpWidget(
       const MaterialApp(
-        home: ProfilPage(),
+        home: ProfilPage(
+          user: {
+            'nama': 'Achmad Hanafi Vega S.',
+            'nim': '3.34.21.1.01',
+          },
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -44,7 +50,12 @@ void main() {
 
     await tester.pumpWidget(
       const MaterialApp(
-        home: ProfilPage(),
+        home: ProfilPage(
+          user: {
+            'nama': 'Achmad Hanafi Vega S.',
+            'nim': '3.34.21.1.01',
+          },
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -160,5 +171,36 @@ void main() {
     expect(find.text('Kata Sandi Berhasil Direset!'), findsOneWidget);
     expect(find.text('RINCIAN KEAMANAN AKUN'), findsOneWidget);
     expect(find.text('Masuk ke Akun Sekarang'), findsOneWidget);
+  });
+
+  testWidgets('ProfilPage membaca data pengguna dari SessionService & SharedPreferences',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    SharedPreferences.setMockInitialValues({
+      'auth_token': 'test_token',
+      'auth_user': '{"nama":"Siti Rahmawati","nim":"3.34.22.0.05","email":"siti@mhs.polines.ac.id","no_hp":"+62 812-3456-7890"}',
+      'prodi_siti@mhs.polines.ac.id': 'D3 Teknik Listrik',
+      'jurusan_siti@mhs.polines.ac.id': 'Teknik Elektro',
+    });
+    await SessionService.instance.init();
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ProfilPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Siti Rahmawati'), findsOneWidget);
+    expect(find.text('NIM 3.34.22.0.05'), findsOneWidget);
+    expect(find.text('siti@mhs.polines.ac.id'), findsOneWidget);
+    expect(find.text('+62 812-3456-7890'), findsOneWidget);
+    // Initial avatar "SR"
+    expect(find.text('SR'), findsOneWidget);
+    // Tidak ada Semester 6 bawaan
+    expect(find.text('Semester 6'), findsNothing);
   });
 }

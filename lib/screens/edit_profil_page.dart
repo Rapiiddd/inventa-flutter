@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/foto_profil_service.dart';
+import '../services/session_service.dart';
 import '../widgets/inventa_widgets.dart';
 
 /// Halaman Edit Profil Mahasiswa INVENTA.
@@ -26,6 +28,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
 
   late final TextEditingController _namaController;
   late final TextEditingController _waController;
+  late final TextEditingController _prodiJurusanController;
   late final TextEditingController _lineController;
 
   bool _isLoading = false;
@@ -34,22 +37,36 @@ class _EditProfilPageState extends State<EditProfilPage> {
       widget.user?['id']?.toString() ??
       widget.user?['userId']?.toString() ??
       widget.user?['nim']?.toString() ??
+      widget.user?['email']?.toString() ??
       'guest';
 
-  String get _nim => widget.user?['nim']?.toString() ?? '3.34.21.1.01';
-  String get _jurusan =>
-      widget.user?['jurusan']?.toString() ?? 'Teknik Elektro';
-  String get _programStudi =>
-      widget.user?['program_studi']?.toString() ?? 'D3 Teknik Telekomunikasi';
-  String get _email =>
-      widget.user?['email']?.toString() ?? 'hanafi.vega@polines.ac.id';
+  String get _nim {
+    final raw = widget.user?['nim']?.toString();
+    return (raw != null && raw.trim().isNotEmpty && raw != '-') ? raw.trim() : '-';
+  }
+
+  String get _email {
+    final raw = widget.user?['email']?.toString();
+    return (raw != null && raw.trim().isNotEmpty && raw != '-') ? raw.trim() : '-';
+  }
+
+  String get _jurusan {
+    final raw = widget.user?['jurusan']?.toString();
+    return (raw != null && raw.trim().isNotEmpty && raw != '-') ? raw.trim() : '-';
+  }
+
+  String get _programStudi {
+    final raw = widget.user?['program_studi']?.toString() ?? widget.user?['prodi']?.toString();
+    return (raw != null && raw.trim().isNotEmpty && raw != '-') ? raw.trim() : '-';
+  }
 
   String get _initials {
     final text = _namaController.text.trim();
-    if (text.isEmpty) return 'AH';
-    final parts = text.split(RegExp(r'\s+'));
+    if (text.isEmpty || text == '-') return '?';
+    final parts = text.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '?';
     if (parts.length == 1) {
-      return parts[0].substring(0, parts[0].length >= 2 ? 2 : 1).toUpperCase();
+      return parts[0].substring(0, 1).toUpperCase();
     }
     return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
   }
@@ -58,24 +75,34 @@ class _EditProfilPageState extends State<EditProfilPage> {
   void initState() {
     super.initState();
     FotoProfilService.instance.load(_userId);
-    final initialNama =
-        widget.user?['nama']?.toString() ?? 'Achmad Hanafi Vega S.';
-    final rawHp =
-        widget.user?['no_hp']?.toString() ?? '+62 813-2549-8810';
 
-    // Bersihkan angka WA dari prefix +62 / 0 / spasi / strip
-    var cleanWa = rawHp.replaceAll(RegExp(r'\D'), '');
+    final rawNama = widget.user?['nama']?.toString() ?? widget.user?['name']?.toString() ?? '';
+    final initialNama = (rawNama != '-' && rawNama.isNotEmpty) ? rawNama : '';
+
+    final rawHp = widget.user?['no_hp']?.toString() ?? widget.user?['phone']?.toString() ?? '';
+    var cleanWa = (rawHp != '-' && rawHp.isNotEmpty) ? rawHp.replaceAll(RegExp(r'\D'), '') : '';
     if (cleanWa.startsWith('62')) {
       cleanWa = cleanWa.substring(2);
     } else if (cleanWa.startsWith('0')) {
       cleanWa = cleanWa.substring(1);
     }
-    if (cleanWa.isEmpty) cleanWa = '81234567890';
+
+    final p = _programStudi;
+    final j = _jurusan;
+    String prodiJurusanText = '';
+    if (p != '-' && j != '-') {
+      prodiJurusanText = p == j ? p : '$p - $j';
+    } else if (p != '-') {
+      prodiJurusanText = p;
+    } else if (j != '-') {
+      prodiJurusanText = j;
+    }
 
     _namaController = TextEditingController(text: initialNama);
     _waController = TextEditingController(text: cleanWa);
+    _prodiJurusanController = TextEditingController(text: prodiJurusanText);
     _lineController = TextEditingController(
-      text: widget.user?['id_line']?.toString() ?? '@hanafivega',
+      text: widget.user?['id_line']?.toString() ?? '',
     );
   }
 
@@ -83,6 +110,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
   void dispose() {
     _namaController.dispose();
     _waController.dispose();
+    _prodiJurusanController.dispose();
     _lineController.dispose();
     super.dispose();
   }
@@ -123,18 +151,49 @@ class _EditProfilPageState extends State<EditProfilPage> {
 
     setState(() => _isLoading = true);
 
+    final prodiJurusan = _prodiJurusanController.text.trim();
+    String newProdi = _programStudi;
+    String newJurusan = _jurusan;
+    if (prodiJurusan.isNotEmpty && prodiJurusan != '-') {
+      if (prodiJurusan.contains(' - ')) {
+        final parts = prodiJurusan.split(' - ');
+        newProdi = parts[0].trim();
+        newJurusan = parts[1].trim();
+      } else if (prodiJurusan.contains(' • ')) {
+        final parts = prodiJurusan.split(' • ');
+        newProdi = parts[0].trim();
+        newJurusan = parts[1].trim();
+      } else {
+        newProdi = prodiJurusan;
+        newJurusan = prodiJurusan;
+      }
+    }
+
+    final waNumber = _waController.text.trim();
     final updated = {
-      'nama': _namaController.text.trim(),
+      'nama': _namaController.text.trim().isNotEmpty ? _namaController.text.trim() : '-',
       'nim': _nim,
-      'jurusan': _jurusan,
-      'program_studi': _programStudi,
+      'jurusan': newJurusan,
+      'program_studi': newProdi,
       'email': _email,
-      'no_hp': '+62 ${_waController.text.trim()}',
+      'no_hp': waNumber.isNotEmpty ? '+62 $waNumber' : '-',
       'id_line': _lineController.text.trim(),
       'foto_profil': FotoProfilService.instance.fotoNotifier.value != null ? 'custom_avatar' : null,
     };
 
     try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('nama_$_userId', updated['nama']!);
+      await prefs.setString('no_hp_$_userId', updated['no_hp']!);
+      await SessionService.instance.saveAcademicData(
+        userId: _userId,
+        email: _email != '-' ? _email : null,
+        nim: _nim != '-' ? _nim : null,
+        prodi: newProdi,
+        jurusan: newJurusan,
+      );
+      await SessionService.instance.updateUserData(updated);
+
       if (widget.onSaveProfil != null) {
         await widget.onSaveProfil!(updated);
       } else {
@@ -439,10 +498,57 @@ class _EditProfilPageState extends State<EditProfilPage> {
               const SizedBox(height: 14),
 
               // 2. Jurusan & Prodi
-              _buildLockedField(
-                label: 'Jurusan & Program Studi',
-                value: '$_jurusan - $_programStudi',
-                trailingIcon: Icons.lock_outline_rounded,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Jurusan & Program Studi',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF475569),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF4FE),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFD6E4FF)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _prodiJurusanController,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF111C2D),
+                            ),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              border: InputBorder.none,
+                              hintText: 'Contoh: D3 Teknik Telekomunikasi - Teknik Elektro',
+                              hintStyle: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xFF94A3B8),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.edit_outlined,
+                          size: 14,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 14),
 
@@ -758,7 +864,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
                   color: Color(0xFF111C2D),
                 ),
                 decoration: _fieldDecoration(
-                  hintText: '@hanafivega',
+                  hintText: '@username',
                 ),
               ),
             ],

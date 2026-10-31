@@ -3,7 +3,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/auth_service.dart';
+import '../services/foto_profil_service.dart';
 import '../widgets/inventa_widgets.dart';
 
 class RegisterData {
@@ -50,12 +53,14 @@ class RegisterPage extends StatefulWidget {
     super.key,
     required this.onOtpSent,
     required this.onTermsTap,
+    this.authService,
     this.onSubmit,
   });
 
-  /// Dipanggil setelah [onSubmit] sukses; membawa email untuk halaman OTP.
+  /// Dipanggil setelah pendaftaran sukses; membawa email untuk halaman OTP.
   final ValueChanged<String> onOtpSent;
   final VoidCallback onTermsTap;
+  final AuthService? authService;
 
   /// Return null jika sukses, atau pesan error. Biarkan null saat UI saja.
   final Future<String?> Function(RegisterData data)? onSubmit;
@@ -267,6 +272,7 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   Future<void> _submit() async {
+    if (_isLoading) return;
     FocusScope.of(context).unfocus();
     final formValid = _formKey.currentState!.validate();
     final ktmValid = _ktmBytes != null;
@@ -280,8 +286,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
     if (!formValid || !_agreed || !ktmValid) return;
 
-    final onSubmit = widget.onSubmit;
-    if (onSubmit == null) {
+    if (widget.authService == null && widget.onSubmit == null) {
       _showMessage('Tampilan daftar siap. Koneksi API belum diaktifkan.');
       return;
     }
@@ -301,9 +306,37 @@ class _RegisterPageState extends State<RegisterPage> {
     setState(() => _isLoading = true);
     String? error;
     try {
-      error = await onSubmit(data);
+      if (widget.authService != null) {
+        await widget.authService!.register(
+          nama: data.fullName,
+          nim: data.nim,
+          email: data.email,
+          noHp: data.whatsapp,
+          password: data.password,
+        );
+      } else if (widget.onSubmit != null) {
+        error = await widget.onSubmit!(data);
+      }
+
+      if (error == null) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('prodi_${data.email}', data.studyProgram);
+          await prefs.setString('prodi_${data.nim}', data.studyProgram);
+          await prefs.setString('jurusan_${data.email}', data.studyProgram);
+          await prefs.setString('jurusan_${data.nim}', data.studyProgram);
+          if (_ktmBytes != null) {
+            await FotoProfilService.instance.save(data.email, _ktmBytes!);
+            await FotoProfilService.instance.save(data.nim, _ktmBytes!);
+          }
+        } catch (e) {
+          debugPrint('Gagal menyimpan prodi/KTM ke SharedPreferences: $e');
+        }
+      }
+    } on AuthException catch (e) {
+      error = e.message;
     } catch (_) {
-      error = 'Terjadi kesalahan. Periksa koneksi dan coba lagi.';
+      error = 'Tidak dapat terhubung ke server.';
     }
     if (!mounted) return;
     setState(() => _isLoading = false);
@@ -420,17 +453,16 @@ class _RegisterPageState extends State<RegisterPage> {
                   autofillHints: const [AutofillHints.email],
                   autocorrect: false,
                   decoration: inventaInputDecoration(
-                    hintText: 'nama@polines.ac.id',
+                    hintText: 'nama@mhs.polines.ac.id',
                     prefixIcon: Icons.mail_outline_rounded,
                   ),
                   validator: (v) {
                     final s = v?.trim() ?? '';
                     if (s.isEmpty) return 'Email wajib diisi.';
-                    if (!isValidEmail(s)) {
-                      return 'Masukkan alamat email yang valid.';
-                    }
-                    if (!isPolinesEmail(s)) {
-                      return 'Gunakan email resmi @polines.ac.id.';
+                    if (!RegExp(r'^[^@\s]+@mhs\.polines\.ac\.id$',
+                            caseSensitive: false)
+                        .hasMatch(s)) {
+                      return 'Gunakan email mahasiswa @mhs.polines.ac.id.';
                     }
                     return null;
                   },
@@ -455,7 +487,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Wajib menggunakan email resmi @polines.ac.id',
+                          'Wajib menggunakan email resmi @mhs.polines.ac.id',
                           style: TextStyle(
                             color: InventaColors.primary,
                             fontSize: 11,

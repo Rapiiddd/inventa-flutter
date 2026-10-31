@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/auth_service.dart';
 import '../widgets/inventa_widgets.dart';
 
 class OtpPage extends StatefulWidget {
@@ -11,14 +12,19 @@ class OtpPage extends StatefulWidget {
     super.key,
     required this.email,
     required this.onVerified,
+    this.authService,
+    this.isRegisterFlow = false,
     this.onVerify,
     this.onResend,
   });
 
   final String email;
 
-  /// Dipanggil setelah [onVerify] mengembalikan true.
+  /// Dipanggil setelah [onVerify] mengembalikan true atau verifikasi API berhasil.
   final VoidCallback onVerified;
+
+  final AuthService? authService;
+  final bool isRegisterFlow;
 
   /// true = kode valid, false = salah/kedaluwarsa. Lempar exception untuk
   /// masalah jaringan (tampil sebagai snackbar, bukan status "Kode Tidak Valid").
@@ -34,7 +40,7 @@ class OtpPage extends StatefulWidget {
 
 class _OtpPageState extends State<OtpPage> {
   static const _length = 6;
-  static const _resendSeconds = 59;
+  static const _resendSeconds = 60;
 
   final _codeC = TextEditingController();
   final _focus = FocusNode();
@@ -92,6 +98,7 @@ class _OtpPageState extends State<OtpPage> {
   }
 
   Future<void> _verify() async {
+    if (_isVerifying) return;
     FocusScope.of(context).unfocus();
     final code = _codeC.text;
     if (code.length < _length) {
@@ -99,20 +106,54 @@ class _OtpPageState extends State<OtpPage> {
       return;
     }
 
+    setState(() => _isVerifying = true);
+
+    if (widget.isRegisterFlow && widget.authService != null) {
+      String? errorMsg;
+      bool success = false;
+      try {
+        await widget.authService!.verifyOtp(
+          email: widget.email,
+          otp: code,
+        );
+        success = true;
+      } on AuthException catch (e) {
+        errorMsg = e.message;
+      } catch (_) {
+        errorMsg = 'Terjadi kesalahan. Periksa koneksi dan coba lagi.';
+      }
+      if (!mounted) return;
+      setState(() {
+        _isVerifying = false;
+        _hasError = !success;
+      });
+      if (errorMsg != null) {
+        _showMessage(errorMsg);
+      }
+      if (success) {
+        widget.onVerified();
+      }
+      return;
+    }
+
     final onVerify = widget.onVerify;
     if (onVerify == null) {
+      setState(() => _isVerifying = false);
       _showMessage('Tampilan OTP siap. Verifikasi API belum diaktifkan.');
       return;
     }
 
-    setState(() => _isVerifying = true);
     bool? valid;
+    String? errorMsg;
     try {
       valid = await onVerify(code);
-    } catch (_) {
-      if (mounted) {
-        _showMessage('Terjadi kesalahan. Periksa koneksi dan coba lagi.');
-      }
+    } on AuthException catch (e) {
+      errorMsg = e.message;
+    } catch (e) {
+      errorMsg = e is String ? e : 'Terjadi kesalahan. Periksa koneksi dan coba lagi.';
+    }
+    if (mounted && errorMsg != null) {
+      _showMessage(errorMsg);
     }
     if (!mounted) return;
     setState(() {
@@ -123,6 +164,29 @@ class _OtpPageState extends State<OtpPage> {
   }
 
   Future<void> _resend() async {
+    if (widget.isRegisterFlow && widget.authService != null) {
+      String? error;
+      try {
+        await widget.authService!.resendOtp(email: widget.email);
+      } on AuthException catch (e) {
+        error = e.message;
+      } catch (_) {
+        error = 'Terjadi kesalahan. Periksa koneksi dan coba lagi.';
+      }
+      if (!mounted) return;
+      if (error != null) {
+        _showMessage(error);
+        return;
+      }
+      _codeC.clear();
+      setState(() {
+        _hasError = false;
+        _startCountdown();
+      });
+      _showMessage('Kode baru telah dikirim.');
+      return;
+    }
+
     final onResend = widget.onResend;
     if (onResend == null) {
       _showMessage('Tampilan OTP siap. Kirim ulang API belum diaktifkan.');
@@ -131,8 +195,10 @@ class _OtpPageState extends State<OtpPage> {
     String? error;
     try {
       error = await onResend();
-    } catch (_) {
-      error = 'Terjadi kesalahan. Periksa koneksi dan coba lagi.';
+    } on AuthException catch (e) {
+      error = e.message;
+    } catch (e) {
+      error = e is String ? e : 'Terjadi kesalahan. Periksa koneksi dan coba lagi.';
     }
     if (!mounted) return;
     if (error != null) {

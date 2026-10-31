@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/foto_profil_service.dart';
+import '../services/session_service.dart';
 import 'edit_profil_page.dart';
 import 'ganti_kata_sandi_page.dart';
 
@@ -30,38 +31,82 @@ class _ProfilPageState extends State<ProfilPage> {
   bool _notifikasiPengembalian = true;
 
   String get _userId =>
-      widget.user?['id']?.toString() ??
-      widget.user?['userId']?.toString() ??
-      widget.user?['nim']?.toString() ??
+      _userData['id']?.toString() ??
+      _userData['userId']?.toString() ??
+      _userData['nim']?.toString() ??
+      _userData['email']?.toString() ??
       'guest';
 
   @override
   void initState() {
     super.initState();
     _initUserData();
+    _loadAcademicFromPrefs();
     FotoProfilService.instance.load(_userId);
   }
 
   void _initUserData() {
+    final user = widget.user ?? SessionService.instance.currentUser ?? {};
+    final rawNama = user['nama']?.toString() ?? user['name']?.toString();
+    final rawNim = user['nim']?.toString();
+    final rawEmail = user['email']?.toString();
+    final rawHp = user['no_hp']?.toString() ?? user['phone']?.toString();
+    final rawProdi = user['program_studi']?.toString() ?? user['prodi']?.toString();
+    final rawJurusan = user['jurusan']?.toString();
+    final rawSemester = user['semester']?.toString();
+
     _userData = {
-      'nama': widget.user?['nama'] ?? widget.user?['name'] ?? 'Achmad Hanafi Vega S.',
-      'nim': widget.user?['nim'] ?? '3.34.21.1.01',
-      'program_studi': widget.user?['program_studi'] ?? 'D3 Teknik Telekomunikasi',
-      'jurusan': widget.user?['jurusan'] ?? 'Jurusan Teknik Elektro',
-      'semester': widget.user?['semester'] ?? 'Semester 6',
-      'email': widget.user?['email'] ?? 'hanafi.vega@polines.ac.id',
-      'no_hp': widget.user?['no_hp'] ?? widget.user?['phone'] ?? '+62 813-2549-8810',
-      'total_pinjam': widget.user?['total_pinjam'] ?? 14,
-      'tepat_waktu': widget.user?['tepat_waktu'] ?? '100%',
-      'bebas_denda': widget.user?['bebas_denda'] ?? 'Rp 0',
+      'id': user['id'] ?? user['userId'],
+      'nama': (rawNama != null && rawNama.trim().isNotEmpty && rawNama != '-') ? rawNama.trim() : '-',
+      'nim': (rawNim != null && rawNim.trim().isNotEmpty && rawNim != '-') ? rawNim.trim() : '-',
+      'program_studi': (rawProdi != null && rawProdi.trim().isNotEmpty && rawProdi != '-') ? rawProdi.trim() : '-',
+      'jurusan': (rawJurusan != null && rawJurusan.trim().isNotEmpty && rawJurusan != '-') ? rawJurusan.trim() : '-',
+      'semester': (rawSemester != null && rawSemester.trim().isNotEmpty && rawSemester.trim() != '-') ? rawSemester.trim() : null,
+      'email': (rawEmail != null && rawEmail.trim().isNotEmpty && rawEmail != '-') ? rawEmail.trim() : '-',
+      'no_hp': (rawHp != null && rawHp.trim().isNotEmpty && rawHp != '-') ? rawHp.trim() : '-',
+      'total_pinjam': user['total_pinjam'] ?? 14,
+      'tepat_waktu': user['tepat_waktu'] ?? '100%',
+      'bebas_denda': user['bebas_denda'] ?? 'Rp 0',
     };
   }
 
-  String _getInitials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+'));
-    if (parts.isEmpty) return 'AH';
+  Future<void> _loadAcademicFromPrefs() async {
+    final user = widget.user ?? SessionService.instance.currentUser ?? {};
+    final id = user['id']?.toString() ?? user['userId']?.toString();
+    final email = user['email']?.toString();
+    final nim = user['nim']?.toString();
+
+    final academic = await SessionService.instance.getAcademicData(
+      email: email,
+      nim: nim,
+      id: id,
+    );
+
+    final prodi = academic['prodi'];
+    final jurusan = academic['jurusan'];
+    final semester = academic['semester'];
+
+    if (!mounted) return;
+    setState(() {
+      if ((_userData['program_studi'] == '-' || _userData['program_studi'] == null) && prodi != null && prodi.isNotEmpty) {
+        _userData['program_studi'] = prodi;
+      }
+      if ((_userData['jurusan'] == '-' || _userData['jurusan'] == null) && jurusan != null && jurusan.isNotEmpty) {
+        _userData['jurusan'] = jurusan;
+      }
+      if (_userData['semester'] == null && semester != null && semester.isNotEmpty && semester != '-') {
+        _userData['semester'] = semester;
+      }
+    });
+  }
+
+  String _getInitials(String? name) {
+    final text = (name ?? '').trim();
+    if (text.isEmpty || text == '-') return '?';
+    final parts = text.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '?';
     if (parts.length == 1) {
-      return parts[0].substring(0, parts[0].length >= 2 ? 2 : 1).toUpperCase();
+      return parts[0].substring(0, 1).toUpperCase();
     }
     return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
   }
@@ -203,7 +248,7 @@ class _ProfilPageState extends State<ProfilPage> {
                                             fit: BoxFit.cover,
                                           )
                                         : Text(
-                                            _getInitials(_userData['nama'] ?? 'AH'),
+                                            _getInitials(_userData['nama']),
                                             style: GoogleFonts.plusJakartaSans(
                                               fontSize: 18,
                                               fontWeight: FontWeight.w800,
@@ -238,7 +283,7 @@ class _ProfilPageState extends State<ProfilPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    _userData['nama'] ?? '',
+                                    _userData['nama'] ?? '-',
                                     style: GoogleFonts.plusJakartaSans(
                                       color: Colors.white,
                                       fontSize: 14,
@@ -247,7 +292,7 @@ class _ProfilPageState extends State<ProfilPage> {
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
-                                    'NIM: ${_userData['nim'] ?? ''}',
+                                    'NIM: ${_userData['nim'] ?? '-'}',
                                     style: GoogleFonts.plusJakartaSans(
                                       color: Colors.white.withValues(alpha: 0.9),
                                       fontSize: 12,
@@ -256,7 +301,7 @@ class _ProfilPageState extends State<ProfilPage> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${_userData['program_studi'] ?? ''}',
+                                    '${_userData['program_studi'] ?? '-'}',
                                     style: GoogleFonts.plusJakartaSans(
                                       color: Colors.white.withValues(alpha: 0.8),
                                       fontSize: 11,
@@ -461,10 +506,13 @@ class _ProfilPageState extends State<ProfilPage> {
             ),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
+              await SessionService.instance.clear();
               widget.onLogout?.call();
-              Navigator.of(context).popUntil((route) => route.isFirst);
+              if (context.mounted) {
+                Navigator.of(context).popUntil((route) => route.isFirst);
+              }
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFD92D20),
@@ -738,7 +786,7 @@ class _ProfilPageState extends State<ProfilPage> {
 
           // Nama Mahasiswa
           Text(
-            _userData['nama'] ?? 'Achmad Hanafi Vega S.',
+            _userData['nama'] ?? '-',
             style: GoogleFonts.plusJakartaSans(
               fontSize: 17,
               fontWeight: FontWeight.w800,
@@ -751,32 +799,36 @@ class _ProfilPageState extends State<ProfilPage> {
           Row(
             children: [
               Text(
-                'NIM ${_userData['nim'] ?? '3.34.21.1.01'}',
+                'NIM ${_userData['nim'] ?? '-'}',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: const Color(0xFF475467),
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6),
-                child: Text('•', style: TextStyle(color: Color(0xFF98A2B3))),
-              ),
-              Text(
-                _userData['semester'] ?? 'Semester 6',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF004AA0),
+              if (_userData['semester'] != null && _userData['semester'] != '-') ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6),
+                  child: Text('•', style: TextStyle(color: Color(0xFF98A2B3))),
                 ),
-              ),
+                Text(
+                  _userData['semester']!,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF004AA0),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 2),
 
           // Prodi & Jurusan
           Text(
-            '${_userData['program_studi'] ?? 'D3 Teknik Telekomunikasi'} • ${_userData['jurusan'] ?? 'Jurusan Teknik Elektro'}',
+            _userData['program_studi'] == _userData['jurusan']
+                ? (_userData['program_studi'] ?? '-')
+                : '${_userData['program_studi'] ?? '-'} • ${_userData['jurusan'] ?? '-'}',
             style: GoogleFonts.plusJakartaSans(
               fontSize: 11,
               fontWeight: FontWeight.w500,
@@ -806,7 +858,7 @@ class _ProfilPageState extends State<ProfilPage> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _userData['email'] ?? 'hanafi.vega@polines.ac.id',
+                        _userData['email'] ?? '-',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 12,
                           color: const Color(0xFF344054),
@@ -827,7 +879,7 @@ class _ProfilPageState extends State<ProfilPage> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _userData['no_hp'] ?? '+62 813-2549-8810',
+                        _userData['no_hp'] ?? '-',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 12,
                           color: const Color(0xFF344054),
@@ -937,42 +989,14 @@ class _ProfilPageState extends State<ProfilPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Judul & Badge T.A.
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'REKAM JEJAK PEMINJAMAN',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: const Color(0xFF475467),
-                letterSpacing: 0.6,
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEFF4FF),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFFD1E0FF)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.wifi_tethering_rounded, size: 11, color: Color(0xFF175CD3)),
-                  const SizedBox(width: 4),
-                  Text(
-                    'T.A. 2026/2027',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF175CD3),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        Text(
+          'REKAM JEJAK PEMINJAMAN',
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF475467),
+            letterSpacing: 0.6,
+          ),
         ),
         const SizedBox(height: 10),
 
@@ -1125,7 +1149,7 @@ class _ProfilPageState extends State<ProfilPage> {
               _buildSettingItem(
                 icon: Icons.phone_android_rounded,
                 title: 'Verifikasi Nomor WhatsApp',
-                subtitle: '${_userData['no_hp'] ?? '+62 813-2549-8810'} (Aktif OTP)',
+                subtitle: '${_userData['no_hp'] ?? '-'} (Aktif OTP)',
                 trailing: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1252,7 +1276,7 @@ class _ProfilPageState extends State<ProfilPage> {
                 child: const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFD92D20), size: 20),
               ),
               title: Text(
-                'KTM_Achmad_Hanafi.pdf',
+                'KTM_${(_userData['nama'] != '-' ? _userData['nama'] : 'Mahasiswa').replaceAll(' ', '_')}.pdf',
                 style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 13),
               ),
               subtitle: Text(
@@ -1318,40 +1342,6 @@ class _ProfilPageState extends State<ProfilPage> {
           ),
           child: Column(
             children: [
-              _buildSettingItem(
-                icon: Icons.headset_mic_outlined,
-                title: 'Hubungi Admin BEM / Helpdesk',
-                subtitle: 'Respon cepat jam kerja (08:00 - 16:00 WIB)',
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      title: Text(
-                        'Helpdesk INVENTA Polines',
-                        style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800, fontSize: 16),
-                      ),
-                      content: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Sekretariat Gedung PKM Lantai 2\nPoliteknik Negeri Semarang\nJl. Prof. Sudarto, Tembalang, Semarang\n\nWhatsApp: +62 812-3456-7890\nEmail: inventa@polines.ac.id',
-                            style: GoogleFonts.plusJakartaSans(fontSize: 12, height: 1.5),
-                          ),
-                        ],
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: const Text('Tutup'),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-              const Divider(height: 1, indent: 56, color: Color(0xFFF2F4F7)),
               _buildSettingItem(
                 icon: Icons.info_outline_rounded,
                 title: 'Tentang INVENTA Polines',
