@@ -6,8 +6,14 @@ import 'screens/katalog_page.dart';
 import 'screens/login_page.dart';
 import 'screens/otp_page.dart';
 import 'screens/register_page.dart';
+import 'services/auth_service.dart';
+import 'services/session_service.dart';
 
-void main() {
+final _authService = AuthService(baseUrl: 'http://127.0.0.1:8000/api');
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SessionService.instance.init();
   runApp(const InventaApp());
 }
 
@@ -57,99 +63,112 @@ class _InventaHome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LoginPage(
-      onLoginSuccess: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const KatalogPage(),
-          ),
-        );
-      },
-      onRegisterTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => RegisterPage(
-              onTermsTap: () => _showTermsDialog(context),
-              onSubmit: (data) async {
-                // Simulasi proses registrasi sebelum API backend terhubung
-                await Future.delayed(const Duration(milliseconds: 500));
-                return null;
-              },
-              onOtpSent: (email) {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => OtpPage(
-                      email: email,
-                      onVerify: (code) async {
-                        await Future.delayed(const Duration(milliseconds: 500));
-                        return true;
-                      },
-                      onResend: () async {
-                        await Future.delayed(const Duration(milliseconds: 500));
-                        return null;
-                      },
-                      onVerified: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Pendaftaran berhasil! Silakan masuk dengan akun Anda.',
-                            ),
-                          ),
-                        );
-                        Navigator.popUntil(context, (route) => route.isFirst);
-                      },
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        );
-      },
-      onForgotPasswordTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => ForgotPasswordPage(
-              onBackToLogin: () => Navigator.pop(context),
-              onSubmit: (email) async {
-                // Simulasi pengiriman kode OTP reset kata sandi
-                await Future.delayed(const Duration(milliseconds: 500));
-                return null;
-              },
-              onCodeSent: (email) {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => OtpPage(
-                      email: email,
-                      onVerify: (code) async {
-                        await Future.delayed(const Duration(milliseconds: 500));
-                        return true;
-                      },
-                      onResend: () async {
-                        await Future.delayed(const Duration(milliseconds: 500));
-                        return null;
-                      },
-                      onVerified: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Verifikasi berhasil! Kata sandi baru telah diproses.',
-                            ),
-                          ),
-                        );
-                        Navigator.popUntil(context, (route) => route.isFirst);
-                      },
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+    return ValueListenableBuilder<AuthSession?>(
+      valueListenable: SessionService.instance.sessionNotifier,
+      builder: (context, session, _) {
+        if (session != null) {
+          return KatalogPage(
+            user: session.user,
+            onLogout: () async {
+              await SessionService.instance.clear();
+            },
+          );
+        }
+
+        return LoginPage(
+          authService: _authService,
+          onAuthenticated: (session) {
+            debugPrint('Login berhasil! Token autentikasi: ${session.accessToken}');
+            SessionService.instance.saveSession(session);
+          },
+          onLoginSuccess: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => KatalogPage(
+                  user: SessionService.instance.currentUser,
+                  onLogout: () async {
+                    await SessionService.instance.clear();
+                  },
+                ),
+              ),
+            );
+          },
+          onRegisterTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => RegisterPage(
+                  authService: _authService,
+                  onTermsTap: () => _showTermsDialog(context),
+                  onOtpSent: (email) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => OtpPage(
+                          email: email,
+                          authService: _authService,
+                          isRegisterFlow: true,
+                          onVerified: () {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Pendaftaran berhasil! Silakan masuk dengan akun Anda.',
+                                ),
+                              ),
+                            );
+                            Navigator.popUntil(context, (route) => route.isFirst);
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+          },
+          onForgotPasswordTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => ForgotPasswordPage(
+                  onBackToLogin: () => Navigator.pop(context),
+                  onSubmit: (email) async {
+                    await Future.delayed(const Duration(milliseconds: 500));
+                    return null;
+                  },
+                  onCodeSent: (email) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => OtpPage(
+                          email: email,
+                          onVerify: (code) async {
+                            await Future.delayed(const Duration(milliseconds: 500));
+                            return true;
+                          },
+                          onResend: () async {
+                            await Future.delayed(const Duration(milliseconds: 500));
+                            return null;
+                          },
+                          onVerified: () {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Verifikasi berhasil! Kata sandi baru telah diproses.',
+                                ),
+                              ),
+                            );
+                            Navigator.popUntil(context, (route) => route.isFirst);
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+          },
         );
       },
     );

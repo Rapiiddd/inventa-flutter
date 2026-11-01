@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'session_service.dart';
+
 /// Klien autentikasi untuk backend REST API.
 ///
 /// baseUrl adalah alamat backend API, contoh:
@@ -31,7 +33,7 @@ class AuthService {
     required String email,
     required String password,
   }) async {
-    final uri = Uri.parse('$_baseUrl/auth/login');
+    final uri = Uri.parse('$_baseUrl/login');
     late final http.Response response;
 
     try {
@@ -42,7 +44,7 @@ class AuthService {
               'Accept': 'application/json',
               'Content-Type': 'application/json',
             },
-            body: jsonEncode({'email': email, 'password': password}),
+            body: jsonEncode({'email': email, 'password': password, 'device_name': 'inventa-mobile'}),
           )
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
@@ -88,7 +90,203 @@ class AuthService {
             ? Map<String, dynamic>.from(rawUser)
             : <String, dynamic>{};
 
-    return AuthSession(accessToken: token, user: user);
+    final session = AuthSession(accessToken: token, user: user);
+    await SessionService.instance.saveSession(session);
+    return session;
+  }
+
+  /// Mendaftarkan pengguna baru ke backend.
+  /// POST $_baseUrl/register
+  /// Body: {nama, nim, email, no_hp, password}
+  /// Sukses 200/201 -> mengembalikan email.
+  /// Status 422 -> menggabungkan errors menjadi satu AuthException.
+  /// Status lainnya -> throw AuthException(data['message']).
+  Future<String> register({
+    required String nama,
+    required String nim,
+    required String email,
+    String? noHp,
+    required String password,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/register');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'nama': nama,
+              'nim': nim,
+              'email': email,
+              'no_hp': noHp,
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return email;
+    }
+
+    if (response.statusCode == 422) {
+      final errors = data['errors'];
+      if (errors is Map && errors.isNotEmpty) {
+        final messages = errors.values
+            .expand<dynamic>((v) => v is List ? v : [v])
+            .map((v) => v.toString().trim())
+            .where((m) => m.isNotEmpty)
+            .join('\n');
+        if (messages.isNotEmpty) {
+          throw AuthException(messages);
+        }
+      }
+      final message = data['message']?.toString();
+      throw AuthException(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Data yang dimasukkan tidak valid.',
+      );
+    }
+
+    final message = data['message']?.toString();
+    throw AuthException(
+      message != null && message.isNotEmpty
+          ? message
+          : 'Pendaftaran gagal (HTTP ${response.statusCode}).',
+    );
+  }
+
+  /// Memverifikasi kode OTP alur pendaftaran.
+  /// POST $_baseUrl/register/verify
+  /// Body: {email, otp}
+  /// Sukses 201 (atau 200).
+  /// Status lain -> throw AuthException(data['message']).
+  Future<void> verifyOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/register/verify');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'email': email, 'otp': otp}),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode == 201 || response.statusCode == 200) {
+      return;
+    }
+
+    final message = data['message']?.toString();
+    throw AuthException(
+      message != null && message.isNotEmpty
+          ? message
+          : 'Verifikasi gagal (HTTP ${response.statusCode}).',
+    );
+  }
+
+  /// Mengirim ulang kode OTP alur pendaftaran.
+  /// POST $_baseUrl/register/resend
+  /// Body: {email}
+  /// Sukses 200 (atau 201).
+  /// Status lain -> throw AuthException(data['message']).
+  Future<void> resendOtp({
+    required String email,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/register/resend');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'email': email}),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return;
+    }
+
+    final message = data['message']?.toString();
+    throw AuthException(
+      message != null && message.isNotEmpty
+          ? message
+          : 'Gagal mengirim ulang OTP (HTTP ${response.statusCode}).',
+    );
   }
 
   /// Panggil ketika AuthService tidak akan digunakan lagi.

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/inventa_widgets.dart';
+import 'detail_alat_page.dart';
+import 'form_pengajuan_pinjam_page.dart';
+import 'profil_page.dart';
 
 /// Alias untuk kompatibilitas kode hasil ekspor Figma
 typedef KatalogAlatUKM = KatalogPage;
@@ -8,40 +11,61 @@ typedef KatalogAlatUKM = KatalogPage;
 /// Model data inventaris alat UKM
 class AlatItem {
   final String id;
+  final String assetId;
   final String name;
+  final String? fullName;
   final String ukm;
   final String category;
   final String tag;
   final bool isAvailable;
   final String? imageUrl;
+  final List<String> galleryImages;
   final IconData fallbackIcon;
   final String description;
+  final String rentalFee;
+  final List<String> packageItems;
   final String specifications;
   final String location;
   final int maxLoanDays;
+  final String operationalHours;
 
   const AlatItem({
     required this.id,
+    this.assetId = '',
     required this.name,
+    this.fullName,
     required this.ukm,
     required this.category,
     required this.tag,
     required this.isAvailable,
     this.imageUrl,
+    this.galleryImages = const [],
     required this.fallbackIcon,
     required this.description,
+    this.rentalFee = 'Rp 0',
+    this.packageItems = const [],
     required this.specifications,
-    this.location = 'Gedung PKM Polines',
+    this.location = 'Gedung PKM Polines Lt. 2',
     this.maxLoanDays = 3,
+    this.operationalHours = '09.00 - 16.00 WIB',
   });
+
+  String get displayName => fullName ?? name;
+
+  String get effectiveAssetId {
+    if (assetId.isNotEmpty) return assetId;
+    return '#${id.replaceAll('INV-', '')}';
+  }
 }
 
 class KatalogPage extends StatefulWidget {
   const KatalogPage({
     super.key,
+    this.user,
     this.onLogout,
   });
 
+  final Map<String, dynamic>? user;
   final VoidCallback? onLogout;
 
   @override
@@ -67,22 +91,78 @@ class _KatalogPageState extends State<KatalogPage> {
   final List<AlatItem> _allAlatList = const [
     AlatItem(
       id: 'INV-FT-001',
+      assetId: '#CAM-03',
       name: 'Sony Alpha A7 III',
+      fullName: 'Sony Alpha A7 III Full-Frame Mirrorless',
       ukm: 'UKM FOTOGRAFI',
       category: 'UKM Fotografi',
       tag: '4K 60FPS',
       isAvailable: true,
       imageUrl:
           'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/giezurw4_expires_30_days.png',
+      galleryImages: [
+        'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/giezurw4_expires_30_days.png',
+        'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1502920917128-1aa500764cbd?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1512790182412-b19e6d62bc39?w=500&auto=format&fit=crop&q=80',
+      ],
       fallbackIcon: Icons.camera_alt_rounded,
       description:
-          'Kamera mirrorless full-frame beresolusi tinggi, cocok untuk liputan event kampus, dokumentasi video sinematik, dan foto studio.',
+          'Perangkat dokumentasi tingkat lanjut untuk keperluan liputan acara, riset, atau kompetisi kreatif mahasiswa.',
+      rentalFee: 'Rp 0',
+      packageItems: [
+        'Bodi Kamera A7 III',
+        'Lensa FE 24–70mm GM',
+        '2x Baterai NP-FZ100',
+        'Dual Battery Charger',
+        'SD Card 64GB SanDisk',
+        'Tutup Lensa & Sensor',
+        'Strap & Tas Khusus Polines',
+      ],
       specifications:
           '• Sensor Full-Frame 24.2 MP BSI CMOS\n• Video 4K HDR 60fps & S-Log3\n• 5-Axis In-Body Image Stabilization\n• Termasuk 2x Baterai NP-FZ100 & Charger\n• SD Card Sandisk Extreme Pro 128GB',
-      location: 'Sekretariat UKM Fotografi, Gedung PKM Lt. 2',
+      location: 'Gedung PKM Polines Lt. 2',
+      maxLoanDays: 3,
+      operationalHours: '09.00 - 16.00 WIB',
+    ),
+    AlatItem(
+      id: 'INV-FT-005',
+      assetId: '#CAM-01',
+      name: 'Sony Alpha A6400 Mirrorless Kit',
+      ukm: 'UKM FOTOGRAFI',
+      category: 'UKM Fotografi',
+      tag: 'AF Real-time',
+      isAvailable: true,
+      imageUrl:
+          'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=500&auto=format&fit=crop&q=80',
+      galleryImages: [
+        'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1502920917128-1aa500764cbd?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1512790182412-b19e6d62bc39?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1495707902641-75cac588d2e9?w=500&auto=format&fit=crop&q=80',
+      ],
+      fallbackIcon: Icons.camera_alt_rounded,
+      description:
+          'Kamera mirrorless APS-C dengan autofokus kilat real-time eye AF, ideal untuk liputan cepat dan wawancara lapangan.',
+      rentalFee: 'Rp 0',
+      packageItems: [
+        'Bodi Kamera Sony A6400',
+        'Lensa Kit 16-50mm f/3.5-5.6 OSS',
+        '2x Baterai NP-FW50',
+        'External Charger',
+        'SD Card 64GB Extreme',
+        'Tutup Lensa & Body Cap',
+        'Strap & Pouch Kamera',
+      ],
+      specifications:
+          '• Sensor APS-C 24.2 MP Exmor CMOS\n• 425 Phase Detection AF Points\n• Layar Sentuh Tilt 180° untuk Selfie/Vlog\n• Perekaman 4K tanpa batasan 30 menit',
+      location: 'Gedung PKM Polines Lt. 2',
+      maxLoanDays: 3,
+      operationalHours: '09.00 - 16.00 WIB',
     ),
     AlatItem(
       id: 'INV-FT-002',
+      assetId: '#TRP-01',
       name: 'Tripod Video Manfrotto 500AH',
       ukm: 'UKM FOTOGRAFI',
       category: 'UKM Fotografi',
@@ -90,30 +170,67 @@ class _KatalogPageState extends State<KatalogPage> {
       isAvailable: true,
       imageUrl:
           'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/qcxg383c_expires_30_days.png',
+      galleryImages: [
+        'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/qcxg383c_expires_30_days.png',
+        'https://images.unsplash.com/photo-1517524008697-84bbe3c3fd98?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=500&auto=format&fit=crop&q=80',
+      ],
       fallbackIcon: Icons.videocam_rounded,
       description:
           'Tripod video profesional dengan fluid drag head untuk pergerakan panning dan tilting yang halus tanpa getaran.',
+      rentalFee: 'Rp 0',
+      packageItems: [
+        'Tripod Kaki 3 Aluminium Manfrotto',
+        'Fluid Drag Head 500AH',
+        'Quick Release Plate 501PL',
+        'Pan Bar Handle Ergonomis',
+        'Padded Carrying Bag Manfrotto',
+        'Kunci L & Baut Cadangan',
+      ],
       specifications:
           '• Beban maksimal: 8 KG\n• Fluid Drag Head 500AH dengan Quick Release Plate\n• Tinggi Maksimal: 154 cm (3 seksi kaki)\n• Bahan Aluminium Alloy kokoh\n• Termasuk Padded Carrying Bag',
-      location: 'Sekretariat UKM Fotografi, Gedung PKM Lt. 2',
+      location: 'Gedung PKM Polines Lt. 2',
+      maxLoanDays: 3,
+      operationalHours: '09.00 - 16.00 WIB',
     ),
     AlatItem(
       id: 'INV-FT-003',
+      assetId: '#LGT-02',
       name: 'Lighting Softbox Godox 70x100',
       ukm: 'UKM FOTOGRAFI',
       category: 'UKM Fotografi',
       tag: 'SEDANG DIPINJAM',
       isAvailable: false,
       imageUrl: null,
+      galleryImages: [
+        'https://images.unsplash.com/photo-1517524008697-84bbe3c3fd98?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1507676184212-d03ab07a01bf?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1492691527719-9d1e07e534b4?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1471341971476-ae15ff5dd4ea?w=500&auto=format&fit=crop&q=80',
+      ],
       fallbackIcon: Icons.wb_incandescent_rounded,
       description:
           'Set pencahayaan studio continuous light lengkap dengan softbox diffuser ganda untuk podcast, wawancara, dan foto produk.',
+      rentalFee: 'Rp 0',
+      packageItems: [
+        'Lampu LED Studio Godox 150W',
+        'Softbox Bowens Mount 70x100 cm',
+        'Inner & Outer Diffuser Cloth',
+        'Light Stand Aluminium 2m',
+        'Kabel Daya AC 5 Meter',
+        'Wireless Remote Controller',
+        'Tas Jinjing Kit Studio',
+      ],
       specifications:
           '• Ukuran Softbox: 70 x 100 cm\n• Standard Bowens Mount\n• Light Stand aluminium tinggi max 2 meter\n• Lampu LED 150W 5600K Daylight\n• Remote Control & Diffuser Cloth',
-      location: 'Sekretariat UKM Fotografi, Gedung PKM Lt. 2',
+      location: 'Gedung PKM Polines Lt. 2',
+      maxLoanDays: 2,
+      operationalHours: '09.00 - 16.00 WIB',
     ),
     AlatItem(
       id: 'INV-RB-001',
+      assetId: '#ROB-01',
       name: 'Arduino Mega 2560 + Complete Sensor Pack',
       ukm: 'UKM ROBOTIKA',
       category: 'UKM Robotika',
@@ -121,54 +238,131 @@ class _KatalogPageState extends State<KatalogPage> {
       isAvailable: true,
       imageUrl:
           'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/v0xxic3q_expires_30_days.png',
+      galleryImages: [
+        'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/v0xxic3q_expires_30_days.png',
+        'https://images.unsplash.com/photo-1553406830-ef2513450d76?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1518770660439-4636190af475?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500&auto=format&fit=crop&q=80',
+      ],
       fallbackIcon: Icons.memory_rounded,
       description:
           'Kit mikrokontroler Arduino Mega 2560 rev3 dilengkapi modul lengkap 37 sensor untuk riset automasi, robotika, dan project IoT.',
+      rentalFee: 'Rp 0',
+      packageItems: [
+        'Board Arduino Mega 2560 R3',
+        'Kabel USB Tipe A-to-B',
+        'Sensor Ultrasonik HC-SR04',
+        'Sensor Suhu DHT22 & Suhu IR',
+        'Modul Gyro & Akselerometer MPU6050',
+        'Set Kabel Jumper (40 Pin M-F/M-M)',
+        'Breadboard 830 Titik',
+        'Hard Box Akrilik Kompartemen',
+      ],
       specifications:
           '• Mikrokontroler: ATmega2560 (16 MHz)\n• 54 Digital I/O Pins & 16 Analog Inputs\n• Kabel USB tipe A-to-B & Jumper wires\n• 37 Sensor (Ultrasonik, Gyroscope, DHT22, IR, Flame, Gas, dll)\n• Box kompartemen akrilik rapi',
       location: 'Lab Riset UKM Robotika, Gedung PKM Lt. 1',
+      maxLoanDays: 7,
+      operationalHours: '09.00 - 16.00 WIB',
     ),
     AlatItem(
       id: 'INV-FT-004',
+      assetId: '#DRN-01',
       name: 'Drone DJI Mini 3 Pro Fly More',
       ukm: 'UKM FOTOGRAFI',
       category: 'UKM Fotografi',
       tag: 'Sub 249g',
       isAvailable: true,
+      imageUrl: null,
+      galleryImages: [
+        'https://images.unsplash.com/photo-1527977966376-1c8408f9f108?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1508614589041-895b88991e3e?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1473968512647-3e447244af8f?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1506947411487-a56738267384?w=500&auto=format&fit=crop&q=80',
+      ],
       fallbackIcon: Icons.flight_takeoff_rounded,
       description:
           'Drone aerial kompak dengan sensor visual tri-directional obstacle sensing dan perekaman vertikal sejati untuk konten media sosial.',
+      rentalFee: 'Rp 0',
+      packageItems: [
+        'Unit Drone DJI Mini 3 Pro',
+        'Remote DJI RC (Layar Sentuh HD)',
+        '3x Intelligent Flight Battery',
+        'Two-Way Charging Hub',
+        'Gimbal Protector Cover',
+        '3 Pasang Baling-Baling Cadangan',
+        'Shoulder Bag DJI Original',
+      ],
       specifications:
           '• Bobot < 249 gram (bebas regulasi ketat)\n• Video 4K/60fps HDR & True Vertical Shooting\n• Remote DJI RC dengan layar sentuh bawaan\n• 3x Intelligent Flight Battery (durasi ~34 mnt/baterai)\n• Two-way Charging Hub & Tas bahu',
-      location: 'Sekretariat UKM Fotografi, Gedung PKM Lt. 2',
+      location: 'Gedung PKM Polines Lt. 2',
+      maxLoanDays: 3,
+      operationalHours: '09.00 - 16.00 WIB',
     ),
     AlatItem(
       id: 'INV-RB-002',
+      assetId: '#PRN-01',
       name: 'Creality Ender 3 V2 (3D Printer)',
       ukm: 'UKM ROBOTIKA',
       category: 'UKM Robotika',
       tag: 'FDM 0.1mm',
       isAvailable: true,
+      imageUrl: null,
+      galleryImages: [
+        'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1581092335397-9583fe92d232?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1563770660941-20978e870e26?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1518770660439-4636190af475?w=500&auto=format&fit=crop&q=80',
+      ],
       fallbackIcon: Icons.precision_manufacturing_rounded,
       description:
           'Printer 3D FDM presisi untuk mencetak prototipe mekanik robot, chassis komponen lomba, dan housing elektronik.',
+      rentalFee: 'Rp 0',
+      packageItems: [
+        'Unit Utama 3D Printer Ender 3 V2',
+        'Carborundum Glass Heated Bed',
+        'Spool Holder Dudukan Filamen',
+        'MicroSD 8GB + Adaptor USB',
+        'Toolset Lengkap (Tang, Spatula, Kunci L)',
+        'Sample Filamen PLA 1.75mm (200g)',
+        'Kabel Power EU Standard',
+      ],
       specifications:
           '• Volume Cetak: 220 x 220 x 250 mm\n• Silent TMC2208 Stepper Drivers\n• Carborundum Glass Bed (daya rekat optimal)\n• Nozzle 0.4mm, Layer thickness 0.1 - 0.4mm\n• Kompatibel filamen PLA, TPU, PETG',
       location: 'Lab Riset UKM Robotika, Gedung PKM Lt. 1',
+      maxLoanDays: 5,
+      operationalHours: '09.00 - 16.00 WIB',
     ),
     AlatItem(
       id: 'INV-MS-001',
+      assetId: '#AUD-01',
       name: 'Audio Interface Focusrite Scarlett 2i2',
       ukm: 'UKM MUSIK',
       category: 'UKM Musik',
       tag: '24-bit 192kHz',
       isAvailable: true,
+      imageUrl: null,
+      galleryImages: [
+        'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&auto=format&fit=crop&q=80',
+      ],
       fallbackIcon: Icons.album_rounded,
       description:
           'Soundcard recording studio 2 channel berdaya rendah dengan mic preamp legendaris untuk rekaman vokal dan instrumen.',
+      rentalFee: 'Rp 0',
+      packageItems: [
+        'Unit Soundcard Focusrite Scarlett 2i2 Gen 3',
+        'Kabel USB-C to USB-A High-Speed',
+        'Converter Jack 3.5mm ke 6.35mm Gold',
+        'Kabel Mikrofon XLR Balanced 3m',
+        'Pouch Busa Pelindung Anti-Benturan',
+      ],
       specifications:
           '• 2x Preamp Scarlett Gen 3 dengan mode Air\n• Resolusi konversi 24-bit/192kHz\n• 2x Combo input XLR/Jack 1/4 inch\n• Headphone output independen dengan volume knob\n• Konektivitas USB-C bus-powered',
       location: 'Studio Musik UKM, Gedung PKM Lt. 2',
+      maxLoanDays: 3,
+      operationalHours: '09.00 - 16.00 WIB',
     ),
   ];
 
@@ -207,37 +401,53 @@ class _KatalogPageState extends State<KatalogPage> {
   }
 
   void _showDetailDialog(AlatItem alat) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _DetailSpesifikasiSheet(
-        alat: alat,
-        onPinjamTap: () {
-          Navigator.pop(context);
-          if (alat.isAvailable) {
-            _showPinjamDialog(alat);
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '${alat.name} sedang tidak tersedia untuk dipinjam saat ini.',
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => DetailAlatPage(
+          alat: alat,
+          onPinjamTap: () {
+            if (alat.isAvailable) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => FormPengajuanPinjamPage(
+                    namaAlat: alat.displayName,
+                    namaUkm: alat.ukm,
+                    biayaSewa: alat.rentalFee,
+                    fotoUrl: alat.imageUrl,
+                    fallbackIcon: alat.fallbackIcon,
+                  ),
                 ),
-                backgroundColor: InventaColors.error,
-              ),
-            );
-          }
-        },
+              );
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    '${alat.name} sedang tidak tersedia untuk dipinjam saat ini.',
+                  ),
+                  backgroundColor: InventaColors.error,
+                ),
+              );
+            }
+          },
+        ),
       ),
     );
   }
 
   void _showPinjamDialog(AlatItem alat) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _AjukanPinjamSheet(alat: alat),
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => FormPengajuanPinjamPage(
+          namaAlat: alat.displayName,
+          namaUkm: alat.ukm,
+          biayaSewa: alat.rentalFee,
+          fotoUrl: alat.imageUrl,
+          fallbackIcon: alat.fallbackIcon,
+        ),
+      ),
     );
   }
 
@@ -1296,7 +1506,19 @@ class _KatalogPageState extends State<KatalogPage> {
         indicatorColor: const Color(0xFFD6E3FF),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (index) {
-          setState(() => _currentTabIndex = index);
+          if (index == 3) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => ProfilPage(
+                  user: widget.user,
+                  onLogout: widget.onLogout,
+                ),
+              ),
+            );
+          } else {
+            setState(() => _currentTabIndex = index);
+          }
         },
         destinations: const [
           NavigationDestination(
@@ -1322,235 +1544,6 @@ class _KatalogPageState extends State<KatalogPage> {
             label: 'Profil',
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Sheet Modal untuk melihat Detail Spesifikasi
-class _DetailSpesifikasiSheet extends StatelessWidget {
-  const _DetailSpesifikasiSheet({
-    required this.alat,
-    required this.onPinjamTap,
-  });
-
-  final AlatItem alat;
-  final VoidCallback onPinjamTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Garis handle bottomsheet
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Baris Tag UKM & Status
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD6E3FF),
-                      borderRadius: BorderRadius.circular(9999),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    child: Text(
-                      alat.ukm,
-                      style: const TextStyle(
-                        color: Color(0xFF00468C),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: alat.isAvailable
-                              ? const Color(0xFF00875A)
-                              : const Color(0xFFDE350B),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        alat.isAvailable ? 'Tersedia' : 'Sedang Dipinjam',
-                        style: TextStyle(
-                          color: alat.isAvailable
-                              ? const Color(0xFF00875A)
-                              : const Color(0xFFDE350B),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              // Nama Alat
-              Text(
-                alat.name,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF111C2D),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'ID Inventaris: ${alat.id}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF727783),
-                ),
-              ),
-              const Divider(height: 24),
-
-              // Deskripsi
-              const Text(
-                'Deskripsi Alat',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF111C2D),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                alat.description,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: Color(0xFF424752),
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Spesifikasi Teknis
-              const Text(
-                'Spesifikasi Teknis & Kelengkapan',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF111C2D),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8F9FD),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Text(
-                  alat.specifications,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: Color(0xFF334155),
-                    height: 1.4,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Lokasi Pengambilan
-              Row(
-                children: [
-                  const Icon(
-                    Icons.location_on_outlined,
-                    size: 18,
-                    color: Color(0xFF004D99),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      alat.location,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF111C2D),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // Tombol Tutup & Ajukan
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Tutup'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: alat.isAvailable
-                            ? const Color(0xFFE65100)
-                            : const Color(0xFF9E9E9E),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      onPressed: onPinjamTap,
-                      child: Text(
-                        alat.isAvailable
-                            ? 'Ajukan Pinjam Sekarang'
-                            : 'Sedang Dipinjam',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
