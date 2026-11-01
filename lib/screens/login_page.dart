@@ -300,24 +300,7 @@ class _LoginPageState extends State<LoginPage> {
               },
             ),
             const SizedBox(height: 22),
-            Row(
-              children: [
-                const Expanded(child: _FieldLabel('Kata Sandi')),
-                TextButton(
-                  onPressed: widget.onForgotPasswordTap,
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFF165A96),
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text(
-                    'Lupa Kata Sandi?',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
+            const _FieldLabel('Kata Sandi'),
             const SizedBox(height: 9),
             TextFormField(
               controller: _passwordController,
@@ -350,7 +333,24 @@ class _LoginPageState extends State<LoginPage> {
                 return null;
               },
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: widget.onForgotPasswordTap,
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF165A96),
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Lupa Kata Sandi?',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             Row(
               children: [
                 SizedBox(
@@ -442,7 +442,7 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-   Widget _buildRegisterCard() {
+  Widget _buildRegisterCard() {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 17, 16, 17),
       decoration: BoxDecoration(
