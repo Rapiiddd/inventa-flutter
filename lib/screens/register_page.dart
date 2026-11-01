@@ -811,7 +811,8 @@ class _RegisterPageState extends State<RegisterPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 4),
-                      Row(
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             _formatFileSize(_ktmFileSize ?? 0),
