@@ -12,3 +12,11 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Ubah / uncomment baris ini jika tidak ingin setelan lokal VS Code ikut ter-commit:
+.vscode/
+
+# Flutter plugin & ephemeral configs
+.flutter-plugins
+.flutter-plugins-dependencies
+**/generatedPluginRegistrant.*
