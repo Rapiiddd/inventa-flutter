@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../services/auth_service.dart';
+import '../services/katalog_service.dart';
 import 'form_pengajuan_pinjam_page.dart';
 import 'katalog_page.dart';
 
@@ -8,11 +11,15 @@ import 'katalog_page.dart';
 class DetailAlatPage extends StatefulWidget {
   const DetailAlatPage({
     super.key,
-    required this.alat,
+    this.alat,
+    this.alatId,
+    this.katalogService,
     this.onPinjamTap,
   });
 
-  final AlatItem alat;
+  final AlatItem? alat;
+  final int? alatId;
+  final KatalogService? katalogService;
   final VoidCallback? onPinjamTap;
 
   @override
@@ -21,18 +28,73 @@ class DetailAlatPage extends StatefulWidget {
 
 class _DetailAlatPageState extends State<DetailAlatPage> {
   int _selectedImageIndex = 0;
+  late final KatalogService _katalogService;
 
-  List<String> get _gallery {
-    if (widget.alat.galleryImages.isNotEmpty) {
-      return widget.alat.galleryImages;
+  AlatItem? _alat;
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _katalogService = widget.katalogService ?? KatalogService();
+    _alat = widget.alat;
+    _loadDetail();
+  }
+
+  Future<void> _loadDetail() async {
+    final effectiveId = widget.alatId ?? int.tryParse(_alat?.id ?? '');
+    if (effectiveId == null || effectiveId <= 0) return;
+
+    if (_alat == null) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
     }
-    if (widget.alat.imageUrl != null) {
-      return [widget.alat.imageUrl!];
+
+    try {
+      final detail = await _katalogService.getDetailAlat(effectiveId);
+      if (!mounted) return;
+      setState(() {
+        _alat = AlatItem.fromApi(detail);
+        _isLoading = false;
+        _errorMessage = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (e is AuthException && e.message.contains('Sesi telah berakhir')) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
+      }
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      if (_alat == null) {
+        setState(() {
+          _errorMessage = msg;
+          _isLoading = false;
+        });
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: const Color(0xFFD92D20),
+          ),
+        );
+      }
+    }
+  }
+
+  List<String> _getGallery(AlatItem alat) {
+    if (alat.galleryImages.isNotEmpty) {
+      return alat.galleryImages;
+    }
+    if (alat.imageUrl != null) {
+      return [alat.imageUrl!];
     }
     return const [];
   }
 
-  void _showTanyaDialog() {
+  void _showTanyaDialog(AlatItem alat) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -87,7 +149,7 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
                             ),
                           ),
                           Text(
-                            widget.alat.ukm,
+                            alat.ukm,
                             style: const TextStyle(
                               fontSize: 12,
                               color: Color(0xFF64748B),
@@ -120,19 +182,19 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
                       _buildContactRow(
                         Icons.person_pin_rounded,
                         'Penanggung Jawab',
-                        'Sekretariat ${widget.alat.category}',
+                        'Sekretariat ${alat.ukm}',
                       ),
                       const SizedBox(height: 8),
                       _buildContactRow(
                         Icons.location_on_outlined,
                         'Lokasi Verifikasi',
-                        widget.alat.location,
+                        alat.location,
                       ),
                       const SizedBox(height: 8),
                       _buildContactRow(
                         Icons.access_time_rounded,
                         'Jam Operasional',
-                        widget.alat.operationalHours,
+                        alat.operationalHours,
                       ),
                     ],
                   ),
@@ -154,7 +216,7 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            'Silakan hubungi Sekretariat ${widget.alat.ukm} di ${widget.alat.location}',
+                            'Silakan hubungi Sekretariat ${alat.ukm} di ${alat.location}',
                           ),
                           backgroundColor: const Color(0xFF004AA0),
                         ),
@@ -202,58 +264,130 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
     );
   }
 
+  PreferredSizeWidget _buildAppBar(BuildContext context) {
+    return AppBar(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: true,
+      leading: IconButton(
+        tooltip: 'Kembali',
+        icon: const Icon(
+          Icons.arrow_back_rounded,
+          color: Color(0xFF111C2D),
+        ),
+        onPressed: () => Navigator.maybePop(context),
+      ),
+      title: const Text(
+        'Detail Alat',
+        style: TextStyle(
+          color: Color(0xFF111C2D),
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      actions: [
+        Container(
+          margin: const EdgeInsets.only(right: 14),
+          width: 34,
+          height: 34,
+          decoration: const BoxDecoration(
+            color: Color(0xFF0D5BB5),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.person_rounded,
+            color: Colors.white,
+            size: 20,
+          ),
+        ),
+      ],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Container(
+          color: const Color(0xFFEDF2F7),
+          height: 1,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final alat = widget.alat;
+    if (_isLoading && _alat == null) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF1F5FC),
+        appBar: _buildAppBar(context),
+        body: const Center(
+          child: CircularProgressIndicator(
+            color: Color(0xFF004AA0),
+          ),
+        ),
+      );
+    }
+
+    if (_errorMessage != null && _alat == null) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF1F5FC),
+        appBar: _buildAppBar(context),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  size: 48,
+                  color: Color(0xFFDE350B),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _errorMessage!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF111C2D),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: _loadDetail,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Coba Lagi'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF004AA0),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final alat = _alat ??
+        const AlatItem(
+          id: '0',
+          name: 'Alat Tidak Ditemukan',
+          ukm: 'UKM',
+          category: 'Umum',
+          tag: 'Tersedia',
+          isAvailable: true,
+          fallbackIcon: Icons.inventory_2_rounded,
+          description: 'Tidak ada informasi alat.',
+          specifications: 'Tidak ada informasi alat.',
+        );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5FC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: true,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(
-            Icons.arrow_back_rounded,
-            color: Color(0xFF111C2D),
-          ),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: const Text(
-          'Detail Alat',
-          style: TextStyle(
-            color: Color(0xFF111C2D),
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 14),
-            width: 34,
-            height: 34,
-            decoration: const BoxDecoration(
-              color: Color(0xFF0D5BB5),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.person_rounded,
-              color: Colors.white,
-              size: 20,
-            ),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(
-            color: const Color(0xFFEDF2F7),
-            height: 1,
-          ),
-        ),
-      ),
+      appBar: _buildAppBar(context),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         child: Column(
@@ -286,7 +420,7 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
 
   /// Kartu 1: Gambar Utama + Badges + Baris Thumbnail
   Widget _buildGalleryCard(AlatItem alat) {
-    final gallery = _gallery;
+    final gallery = _getGallery(alat);
     final currentImage =
         gallery.isNotEmpty ? gallery[_selectedImageIndex % gallery.length] : null;
 
@@ -513,7 +647,7 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Tag UKM
+          // Tag UKM & Kategori
           Row(
             children: [
               const Icon(
@@ -523,13 +657,33 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
               ),
               const SizedBox(width: 5),
               Text(
-                alat.category,
+                alat.ukm,
                 style: const TextStyle(
                   color: Color(0xFF15558E),
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              if (alat.category.isNotEmpty && alat.category != alat.ukm) ...[
+                const SizedBox(width: 6),
+                Container(
+                  width: 4,
+                  height: 4,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  alat.category,
+                  style: const TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 8),
@@ -899,7 +1053,7 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
           children: [
             // Tombol Tanya
             InkWell(
-              onTap: _showTanyaDialog,
+              onTap: () => _showTanyaDialog(alat),
               borderRadius: BorderRadius.circular(12),
               child: Container(
                 width: 62,
@@ -945,11 +1099,13 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
                         context,
                         MaterialPageRoute(
                           builder: (context) => FormPengajuanPinjamPage(
+                            alatId: int.tryParse(alat.id) ?? widget.alatId ?? 0,
                             namaAlat: alat.displayName,
                             namaUkm: alat.ukm,
                             biayaSewa: alat.rentalFee,
                             fotoUrl: alat.imageUrl,
                             fallbackIcon: alat.fallbackIcon,
+                            katalogService: _katalogService,
                           ),
                         ),
                       );

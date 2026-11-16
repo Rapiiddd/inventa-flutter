@@ -23,8 +23,10 @@ class AuthService {
     if (_baseUrl.isEmpty) {
       throw ArgumentError.value(baseUrl, 'baseUrl', 'Tidak boleh kosong.');
     }
+    lastBaseUrl = _baseUrl;
   }
 
+  static String? lastBaseUrl;
   final String _baseUrl;
   final http.Client _client;
   final bool _ownsClient;

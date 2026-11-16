@@ -1,0 +1,298 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'auth_service.dart';
+import 'session_service.dart';
+
+/// Service untuk memuat katalog alat, kategori, dan detail alat dari backend API.
+class KatalogService {
+  KatalogService({String? baseUrl, http.Client? client})
+      : _baseUrl = (baseUrl ?? AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api')
+            .replaceFirst(RegExp(r'/+$'), ''),
+        _client = client ?? http.Client(),
+        _ownsClient = client == null;
+
+  final String _baseUrl;
+  final http.Client _client;
+  final bool _ownsClient;
+
+  void close() {
+    if (_ownsClient) {
+      _client.close();
+    }
+  }
+
+  Map<String, String> _buildHeaders() {
+    final token = SessionService.instance.accessToken;
+    return {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
+
+  /// Mengambil daftar kategori alat dari backend.
+  /// GET '$_baseUrl/kategori' -> data['data']
+  Future<List<Map<String, dynamic>>> getKategori() async {
+    final uri = Uri.parse('$_baseUrl/kategori');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .get(uri, headers: _buildHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    return _handleListResponse(response, 'kategori');
+  }
+
+  /// Mengambil daftar inventaris alat dari backend.
+  /// GET '$_baseUrl/alat' dengan query q dan kategori_id -> data['data']
+  Future<List<Map<String, dynamic>>> getAlat({
+    String? q,
+    int? kategoriId,
+  }) async {
+    final queryParams = <String, String>{};
+    if (q != null && q.trim().isNotEmpty) {
+      queryParams['q'] = q.trim();
+    }
+    if (kategoriId != null && kategoriId > 0) {
+      queryParams['kategori_id'] = kategoriId.toString();
+    }
+
+    final uri = Uri.parse('$_baseUrl/alat').replace(
+      queryParameters: queryParams.isNotEmpty ? queryParams : null,
+    );
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .get(uri, headers: _buildHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    return _handleListResponse(response, 'daftar alat');
+  }
+
+  /// Mengambil detail alat berdasarkan ID.
+  /// GET '$_baseUrl/alat/{id}' -> data['data']
+  Future<Map<String, dynamic>> getDetailAlat(int id) async {
+    final uri = Uri.parse('$_baseUrl/alat/$id');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .get(uri, headers: _buildHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    if (response.statusCode == 401) {
+      await SessionService.instance.clear();
+      throw const AuthException('Sesi telah berakhir. Silakan login kembali.');
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = data['message']?.toString();
+      throw AuthException(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Gagal memuat detail alat (HTTP ${response.statusCode}).',
+      );
+    }
+
+    final item = data['data'];
+    if (item is Map) {
+      return Map<String, dynamic>.from(item);
+    }
+    return data;
+  }
+
+  /// Mengajukan peminjaman alat baru ke backend.
+  /// POST '$_baseUrl/peminjaman'
+  /// Body: {alat_id, jumlah, tanggal_pinjam, tanggal_kembali, keperluan}
+  /// Sukses 201 -> mengembalikan data['id']
+  Future<int> ajukanPeminjaman({
+    required int alatId,
+    required int jumlah,
+    required String tanggalPinjam,
+    required String tanggalKembali,
+    required String keperluan,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/peminjaman');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: _buildHeaders(),
+            body: jsonEncode({
+              'alat_id': alatId,
+              'jumlah': jumlah,
+              'tanggal_pinjam': tanggalPinjam,
+              'tanggal_kembali': tanggalKembali,
+              'keperluan': keperluan,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    if (response.statusCode == 401) {
+      await SessionService.instance.clear();
+      throw const AuthException('Sesi telah berakhir. Silakan login kembali.');
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode == 422) {
+      final rawErrors = data['errors'];
+      if (rawErrors is Map) {
+        final messages = <String>[];
+        for (final entry in rawErrors.entries) {
+          if (entry.value is List) {
+            messages.addAll((entry.value as List).map((e) => e.toString()));
+          } else if (entry.value != null) {
+            messages.add(entry.value.toString());
+          }
+        }
+        if (messages.isNotEmpty) {
+          throw AuthException(messages.join('\n'));
+        }
+      }
+      throw AuthException(
+        data['message']?.toString() ?? 'Data pengajuan peminjaman tidak valid.',
+      );
+    }
+
+    if (response.statusCode != 201 && (response.statusCode < 200 || response.statusCode >= 300)) {
+      final message = data['message']?.toString();
+      throw AuthException(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Gagal mengajukan peminjaman (HTTP ${response.statusCode}).',
+      );
+    }
+
+    final rawId = data['id'] ?? (data['data'] is Map ? data['data']['id'] : null);
+    if (rawId is int) return rawId;
+    return int.tryParse(rawId?.toString() ?? '') ?? 0;
+  }
+
+  /// Mengambil daftar riwayat peminjaman pengguna.
+  /// GET '$_baseUrl/peminjaman' -> data['data']
+  /// (field: id, status, jumlah, tanggal_pinjam, tanggal_kembali, keperluan, created_at, nama_alat, ukm)
+  Future<List<Map<String, dynamic>>> getRiwayatPeminjaman() async {
+    final uri = Uri.parse('$_baseUrl/peminjaman');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .get(uri, headers: _buildHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    return _handleListResponse(response, 'riwayat peminjaman');
+  }
+
+  Future<List<Map<String, dynamic>>> _handleListResponse(
+    http.Response response,
+    String contextName,
+  ) async {
+    if (response.statusCode == 401) {
+      await SessionService.instance.clear();
+      throw const AuthException('Sesi telah berakhir. Silakan login kembali.');
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is List) {
+      return decoded
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = data['message']?.toString();
+      throw AuthException(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Gagal memuat $contextName (HTTP ${response.statusCode}).',
+      );
+    }
+
+    final rawList = data['data'];
+    if (rawList is List) {
+      return rawList
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    }
+
+    return <Map<String, dynamic>>[];
+  }
+}
