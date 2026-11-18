@@ -5,6 +5,38 @@ import 'package:http/http.dart' as http;
 
 import 'session_service.dart';
 
+class ProdiItem {
+  const ProdiItem({required this.id, required this.nama});
+
+  final int id;
+  final String nama;
+
+  factory ProdiItem.fromJson(Map<String, dynamic> json) {
+    return ProdiItem(
+      id: (json['id'] as num).toInt(),
+      nama: json['nama']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nama': nama,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProdiItem &&
+          runtimeType == other.runtimeType &&
+          id == other.id;
+
+  @override
+  int get hashCode => id.hashCode;
+
+  @override
+  String toString() => nama;
+}
+
 /// Klien autentikasi untuk backend REST API.
 ///
 /// baseUrl adalah alamat backend API, contoh:
@@ -97,9 +129,61 @@ class AuthService {
     return session;
   }
 
+  /// Mengambil daftar program studi dari backend.
+  /// GET $_baseUrl/prodi
+  Future<List<ProdiItem>> getProdiList() async {
+    final uri = Uri.parse('$_baseUrl/prodi');
+    late final http.Response response;
+
+    try {
+      response = await _client.get(
+        uri,
+        headers: const {
+          'Accept': 'application/json',
+        },
+      ).timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final rawList = data['data'];
+      if (rawList is List) {
+        return rawList
+            .whereType<Map>()
+            .map((e) => ProdiItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+      return [];
+    }
+
+    final message = data['message']?.toString();
+    throw AuthException(
+      message != null && message.isNotEmpty
+          ? message
+          : 'Gagal memuat daftar program studi (HTTP ${response.statusCode}).',
+    );
+  }
+
   /// Mendaftarkan pengguna baru ke backend.
   /// POST $_baseUrl/register
-  /// Body: {nama, nim, email, no_hp, password}
+  /// Body: {nama, nim, email, no_hp, password, prodi_id}
   /// Sukses 200/201 -> mengembalikan email.
   /// Status 422 -> menggabungkan errors menjadi satu AuthException.
   /// Status lainnya -> throw AuthException(data['message']).
@@ -109,6 +193,7 @@ class AuthService {
     required String email,
     String? noHp,
     required String password,
+    required int prodiId,
   }) async {
     final uri = Uri.parse('$_baseUrl/register');
     late final http.Response response;
@@ -127,6 +212,7 @@ class AuthService {
               'email': email,
               'no_hp': noHp,
               'password': password,
+              'prodi_id': prodiId,
             }),
           )
           .timeout(const Duration(seconds: 15));

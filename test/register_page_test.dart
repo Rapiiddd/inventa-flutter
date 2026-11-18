@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inventa_flutter/screens/register_page.dart';
+import 'package:inventa_flutter/services/auth_service.dart';
 
 void main() {
   testWidgets('RegisterPage menampilkan field Unggah KTM dan validasi wajib',
@@ -38,15 +39,22 @@ void main() {
   });
 
   testWidgets(
-      'RegisterPage menampilkan field Program Studi & Jurusan sebagai teks dan memvalidasi',
+      'RegisterPage menampilkan dropdown Program Studi & Jurusan, pencarian modal, dan validasi wajib',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
+    const dummyProdi = [
+      ProdiItem(id: 1, nama: 'D3 Konstruksi Gedung'),
+      ProdiItem(id: 8, nama: 'D3 Teknik Informatika'),
+      ProdiItem(id: 7, nama: 'D3 Teknik Telekomunikasi'),
+    ];
+
     await tester.pumpWidget(
       MaterialApp(
         home: RegisterPage(
+          initialProdiList: dummyProdi,
           onOtpSent: (_) {},
           onTermsTap: () {},
         ),
@@ -54,34 +62,51 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Field Program Studi & Jurusan hadir dengan hint yang sesuai
+    // Field Program Studi & Jurusan hadir dengan placeholder dropdown
     expect(find.text('Program Studi & Jurusan'), findsOneWidget);
-    expect(find.text('Contoh: D3 Teknik Informatika - Teknik Elektro'), findsOneWidget);
+    expect(find.text('Pilih Program Studi'), findsOneWidget);
 
-    // Ketuk kirim tanpa mengisi
+    // Ketuk kirim tanpa memilih prodi
     final submitBtn = find.text('Kirim Kode OTP');
     await tester.ensureVisible(submitBtn);
     await tester.tap(submitBtn);
     await tester.pumpAndSettle();
 
-    expect(find.text('Program studi & jurusan wajib diisi.'), findsOneWidget);
+    expect(find.text('Program studi wajib dipilih.'), findsOneWidget);
 
-    // Masukkan teks valid
-    final prodiField = find.byWidgetPredicate((widget) =>
-        widget is TextField &&
-        widget.decoration?.hintText ==
-            'Contoh: D3 Teknik Informatika - Teknik Elektro');
-    await tester.ensureVisible(prodiField);
-    await tester.enterText(prodiField, 'D3 Teknik Informatika - Teknik Elektro');
+    // Buka bottom sheet / dropdown prodi picker
+    final pickerTrigger = find.text('Pilih Program Studi');
+    await tester.ensureVisible(pickerTrigger);
+    await tester.tap(pickerTrigger);
     await tester.pumpAndSettle();
 
-    // Pastikan tombol kirim terlihat sebelum ditap
+    // Verifikasi modal terbuka dengan search field
+    expect(find.text('Cari program studi...'), findsOneWidget);
+    expect(find.text('D3 Konstruksi Gedung'), findsOneWidget);
+    expect(find.text('D3 Teknik Informatika'), findsOneWidget);
+    expect(find.text('D3 Teknik Telekomunikasi'), findsOneWidget);
+
+    // Cari dengan keyword 'Informatika'
+    await tester.enterText(find.byType(TextField).last, 'Informatika');
+    await tester.pumpAndSettle();
+
+    expect(find.text('D3 Teknik Informatika'), findsOneWidget);
+    expect(find.text('D3 Konstruksi Gedung'), findsNothing);
+
+    // Pilih 'D3 Teknik Informatika'
+    await tester.tap(find.text('D3 Teknik Informatika'));
+    await tester.pumpAndSettle();
+
+    // Modal tertutup dan nilai terpilih ditampilkan di form
+    expect(find.text('D3 Teknik Informatika'), findsOneWidget);
+
+    // Validasi ulang dengan menekan tombol kirim
     await tester.ensureVisible(submitBtn);
     await tester.tap(submitBtn);
     await tester.pumpAndSettle();
 
-    // Pesan error prodi hilang setelah validasi ulang
-    expect(find.text('Program studi & jurusan wajib diisi.'), findsNothing);
+    // Error program studi wajib dipilih sudah hilang
+    expect(find.text('Program studi wajib dipilih.'), findsNothing);
   });
 
   testWidgets(

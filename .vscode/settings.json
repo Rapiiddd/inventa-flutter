@@ -1,0 +1,5 @@
+{
+  "dart.vmAdditionalArgs": [
+    "--old_gen_heap_size=4096"
+  ]
+}
