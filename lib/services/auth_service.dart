@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -183,7 +184,7 @@ class AuthService {
 
   /// Mendaftarkan pengguna baru ke backend.
   /// POST $_baseUrl/register
-  /// Body: {nama, nim, email, no_hp, password, prodi_id}
+  /// Body: {nama, nim, email, no_hp, password, prodi_id, foto_ktm}
   /// Sukses 200/201 -> mengembalikan email.
   /// Status 422 -> menggabungkan errors menjadi satu AuthException.
   /// Status lainnya -> throw AuthException(data['message']).
@@ -194,28 +195,55 @@ class AuthService {
     String? noHp,
     required String password,
     required int prodiId,
+    Uint8List? ktmBytes,
+    String? ktmFileName,
   }) async {
     final uri = Uri.parse('$_baseUrl/register');
     late final http.Response response;
 
     try {
-      response = await _client
-          .post(
-            uri,
-            headers: const {
-              'Accept': 'application/json',
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode({
-              'nama': nama,
-              'nim': nim,
-              'email': email,
-              'no_hp': noHp,
-              'password': password,
-              'prodi_id': prodiId,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
+      if (ktmBytes != null) {
+        final request = http.MultipartRequest('POST', uri);
+        request.headers['Accept'] = 'application/json';
+        request.fields['nama'] = nama;
+        request.fields['nim'] = nim;
+        request.fields['email'] = email;
+        if (noHp != null && noHp.isNotEmpty) {
+          request.fields['no_hp'] = noHp;
+        }
+        request.fields['password'] = password;
+        request.fields['prodi_id'] = prodiId.toString();
+
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'foto_ktm',
+            ktmBytes,
+            filename: ktmFileName ?? 'ktm.jpg',
+          ),
+        );
+
+        final streamed =
+            await _client.send(request).timeout(const Duration(seconds: 20));
+        response = await http.Response.fromStream(streamed);
+      } else {
+        response = await _client
+            .post(
+              uri,
+              headers: const {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+              },
+              body: jsonEncode({
+                'nama': nama,
+                'nim': nim,
+                'email': email,
+                'no_hp': noHp,
+                'password': password,
+                'prodi_id': prodiId,
+              }),
+            )
+            .timeout(const Duration(seconds: 15));
+      }
     } on TimeoutException {
       throw const AuthException('Server terlalu lama merespons. Coba lagi.');
     } on http.ClientException {
