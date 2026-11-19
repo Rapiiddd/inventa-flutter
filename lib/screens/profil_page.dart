@@ -510,7 +510,7 @@ class _ProfilPageState extends State<ProfilPage> {
               Navigator.pop(ctx);
               await SessionService.instance.clear();
               widget.onLogout?.call();
-              if (context.mounted) {
+              if (mounted) {
                 Navigator.of(context).popUntil((route) => route.isFirst);
               }
             },

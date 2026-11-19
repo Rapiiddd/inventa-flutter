@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
+import '../services/auth_service.dart';
+import '../services/katalog_service.dart';
 import '../widgets/inventa_widgets.dart';
 import 'detail_alat_page.dart';
 import 'form_pengajuan_pinjam_page.dart';
 import 'profil_page.dart';
+import 'riwayat_page.dart';
 
 /// Alias untuk kompatibilitas kode hasil ekspor Figma
 typedef KatalogAlatUKM = KatalogPage;
@@ -50,6 +54,89 @@ class AlatItem {
     this.operationalHours = '09.00 - 16.00 WIB',
   });
 
+  factory AlatItem.fromApi(Map<String, dynamic> json) {
+    final rawId = json['id']?.toString() ?? '0';
+    final nama = (json['nama_alat'] ?? json['name'] ?? '').toString();
+
+    // Parse category
+    String cat = '';
+    if (json['kategori'] is Map) {
+      final k = json['kategori'] as Map;
+      cat = (k['nama_kategori'] ?? k['nama'] ?? k['name'] ?? '').toString();
+    } else if (json['kategori'] != null) {
+      cat = json['kategori'].toString();
+    }
+    if (cat.isEmpty) {
+      cat = (json['kategori_nama'] ?? 'Umum').toString();
+    }
+
+    // Parse UKM
+    String ukmStr = '';
+    if (json['ukm'] is Map) {
+      final u = json['ukm'] as Map;
+      ukmStr = (u['nama_ukm'] ?? u['nama'] ?? u['name'] ?? '').toString();
+    } else if (json['ukm'] != null) {
+      ukmStr = json['ukm'].toString();
+    }
+    if (ukmStr.isEmpty) {
+      ukmStr = (json['nama_ukm'] ?? 'UKM Polines').toString();
+    }
+
+    final lokasi =
+        (json['ukm_lokasi'] ?? json['lokasi'] ?? 'Gedung PKM Polines').toString();
+    final deskripsi = (json['deskripsi'] ??
+            json['description'] ??
+            'Tidak ada deskripsi tersedia.')
+        .toString();
+    final foto = (json['foto'] ??
+            json['image_url'] ??
+            json['foto_alat'] ??
+            json['gambar'])
+        ?.toString();
+
+    final lowerName = nama.toLowerCase();
+    final lowerCat = cat.toLowerCase();
+    IconData icon = Icons.inventory_2_rounded;
+    if (lowerName.contains('kamera') ||
+        lowerName.contains('lens') ||
+        lowerCat.contains('foto')) {
+      icon = Icons.camera_alt_rounded;
+    } else if (lowerName.contains('tripod') ||
+        lowerName.contains('gimbal') ||
+        lowerName.contains('video')) {
+      icon = Icons.videocam_rounded;
+    } else if (lowerName.contains('sound') ||
+        lowerName.contains('mic') ||
+        lowerName.contains('audio') ||
+        lowerCat.contains('musik')) {
+      icon = Icons.album_rounded;
+    } else if (lowerName.contains('arduino') ||
+        lowerName.contains('sensor') ||
+        lowerCat.contains('robot')) {
+      icon = Icons.memory_rounded;
+    } else if (lowerCat.contains('olahraga') || lowerName.contains('bola')) {
+      icon = Icons.sports_soccer_rounded;
+    }
+
+    return AlatItem(
+      id: rawId,
+      assetId: '#$rawId',
+      name: nama,
+      fullName: nama,
+      ukm: ukmStr,
+      category: cat,
+      tag: cat.isNotEmpty ? cat : 'Tersedia',
+      isAvailable: true,
+      imageUrl: foto != null && foto.isNotEmpty ? foto : null,
+      fallbackIcon: icon,
+      description: deskripsi,
+      rentalFee: 'Rp 0',
+      specifications: deskripsi,
+      location: lokasi,
+      packageItems: const ['Unit alat utama'],
+    );
+  }
+
   String get displayName => fullName ?? name;
 
   String get effectiveAssetId {
@@ -63,10 +150,12 @@ class KatalogPage extends StatefulWidget {
     super.key,
     this.user,
     this.onLogout,
+    this.katalogService,
   });
 
   final Map<String, dynamic>? user;
   final VoidCallback? onLogout;
+  final KatalogService? katalogService;
 
   @override
   State<KatalogPage> createState() => _KatalogPageState();
@@ -74,327 +163,119 @@ class KatalogPage extends StatefulWidget {
 
 class _KatalogPageState extends State<KatalogPage> {
   int _currentTabIndex = 0;
-  String _selectedCategory = 'Semua';
+  int? _selectedKategoriId;
   String _searchQuery = '';
   String _statusFilter = 'Semua'; // 'Semua', 'Tersedia', 'Sedang Dipinjam'
 
   final TextEditingController _searchController = TextEditingController();
+  Timer? _debounceTimer;
 
-  final List<String> _categories = const [
-    'Semua',
-    'UKM Fotografi',
-    'UKM Robotika',
-    'UKM Musik',
-    'UKM Olahraga',
-  ];
+  late final KatalogService _katalogService;
+  bool _isLoading = true;
+  bool _isLoadingAlat = false;
+  String? _errorMessage;
 
-  final List<AlatItem> _allAlatList = const [
-    AlatItem(
-      id: 'INV-FT-001',
-      assetId: '#CAM-03',
-      name: 'Sony Alpha A7 III',
-      fullName: 'Sony Alpha A7 III Full-Frame Mirrorless',
-      ukm: 'UKM FOTOGRAFI',
-      category: 'UKM Fotografi',
-      tag: '4K 60FPS',
-      isAvailable: true,
-      imageUrl:
-          'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/giezurw4_expires_30_days.png',
-      galleryImages: [
-        'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/giezurw4_expires_30_days.png',
-        'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1502920917128-1aa500764cbd?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1512790182412-b19e6d62bc39?w=500&auto=format&fit=crop&q=80',
-      ],
-      fallbackIcon: Icons.camera_alt_rounded,
-      description:
-          'Perangkat dokumentasi tingkat lanjut untuk keperluan liputan acara, riset, atau kompetisi kreatif mahasiswa.',
-      rentalFee: 'Rp 0',
-      packageItems: [
-        'Bodi Kamera A7 III',
-        'Lensa FE 24–70mm GM',
-        '2x Baterai NP-FZ100',
-        'Dual Battery Charger',
-        'SD Card 64GB SanDisk',
-        'Tutup Lensa & Sensor',
-        'Strap & Tas Khusus Polines',
-      ],
-      specifications:
-          '• Sensor Full-Frame 24.2 MP BSI CMOS\n• Video 4K HDR 60fps & S-Log3\n• 5-Axis In-Body Image Stabilization\n• Termasuk 2x Baterai NP-FZ100 & Charger\n• SD Card Sandisk Extreme Pro 128GB',
-      location: 'Gedung PKM Polines Lt. 2',
-      maxLoanDays: 3,
-      operationalHours: '09.00 - 16.00 WIB',
-    ),
-    AlatItem(
-      id: 'INV-FT-005',
-      assetId: '#CAM-01',
-      name: 'Sony Alpha A6400 Mirrorless Kit',
-      ukm: 'UKM FOTOGRAFI',
-      category: 'UKM Fotografi',
-      tag: 'AF Real-time',
-      isAvailable: true,
-      imageUrl:
-          'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=500&auto=format&fit=crop&q=80',
-      galleryImages: [
-        'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1502920917128-1aa500764cbd?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1512790182412-b19e6d62bc39?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1495707902641-75cac588d2e9?w=500&auto=format&fit=crop&q=80',
-      ],
-      fallbackIcon: Icons.camera_alt_rounded,
-      description:
-          'Kamera mirrorless APS-C dengan autofokus kilat real-time eye AF, ideal untuk liputan cepat dan wawancara lapangan.',
-      rentalFee: 'Rp 0',
-      packageItems: [
-        'Bodi Kamera Sony A6400',
-        'Lensa Kit 16-50mm f/3.5-5.6 OSS',
-        '2x Baterai NP-FW50',
-        'External Charger',
-        'SD Card 64GB Extreme',
-        'Tutup Lensa & Body Cap',
-        'Strap & Pouch Kamera',
-      ],
-      specifications:
-          '• Sensor APS-C 24.2 MP Exmor CMOS\n• 425 Phase Detection AF Points\n• Layar Sentuh Tilt 180° untuk Selfie/Vlog\n• Perekaman 4K tanpa batasan 30 menit',
-      location: 'Gedung PKM Polines Lt. 2',
-      maxLoanDays: 3,
-      operationalHours: '09.00 - 16.00 WIB',
-    ),
-    AlatItem(
-      id: 'INV-FT-002',
-      assetId: '#TRP-01',
-      name: 'Tripod Video Manfrotto 500AH',
-      ukm: 'UKM FOTOGRAFI',
-      category: 'UKM Fotografi',
-      tag: 'Max 8KG',
-      isAvailable: true,
-      imageUrl:
-          'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/qcxg383c_expires_30_days.png',
-      galleryImages: [
-        'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/qcxg383c_expires_30_days.png',
-        'https://images.unsplash.com/photo-1517524008697-84bbe3c3fd98?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=500&auto=format&fit=crop&q=80',
-      ],
-      fallbackIcon: Icons.videocam_rounded,
-      description:
-          'Tripod video profesional dengan fluid drag head untuk pergerakan panning dan tilting yang halus tanpa getaran.',
-      rentalFee: 'Rp 0',
-      packageItems: [
-        'Tripod Kaki 3 Aluminium Manfrotto',
-        'Fluid Drag Head 500AH',
-        'Quick Release Plate 501PL',
-        'Pan Bar Handle Ergonomis',
-        'Padded Carrying Bag Manfrotto',
-        'Kunci L & Baut Cadangan',
-      ],
-      specifications:
-          '• Beban maksimal: 8 KG\n• Fluid Drag Head 500AH dengan Quick Release Plate\n• Tinggi Maksimal: 154 cm (3 seksi kaki)\n• Bahan Aluminium Alloy kokoh\n• Termasuk Padded Carrying Bag',
-      location: 'Gedung PKM Polines Lt. 2',
-      maxLoanDays: 3,
-      operationalHours: '09.00 - 16.00 WIB',
-    ),
-    AlatItem(
-      id: 'INV-FT-003',
-      assetId: '#LGT-02',
-      name: 'Lighting Softbox Godox 70x100',
-      ukm: 'UKM FOTOGRAFI',
-      category: 'UKM Fotografi',
-      tag: 'SEDANG DIPINJAM',
-      isAvailable: false,
-      imageUrl: null,
-      galleryImages: [
-        'https://images.unsplash.com/photo-1517524008697-84bbe3c3fd98?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1507676184212-d03ab07a01bf?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1492691527719-9d1e07e534b4?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1471341971476-ae15ff5dd4ea?w=500&auto=format&fit=crop&q=80',
-      ],
-      fallbackIcon: Icons.wb_incandescent_rounded,
-      description:
-          'Set pencahayaan studio continuous light lengkap dengan softbox diffuser ganda untuk podcast, wawancara, dan foto produk.',
-      rentalFee: 'Rp 0',
-      packageItems: [
-        'Lampu LED Studio Godox 150W',
-        'Softbox Bowens Mount 70x100 cm',
-        'Inner & Outer Diffuser Cloth',
-        'Light Stand Aluminium 2m',
-        'Kabel Daya AC 5 Meter',
-        'Wireless Remote Controller',
-        'Tas Jinjing Kit Studio',
-      ],
-      specifications:
-          '• Ukuran Softbox: 70 x 100 cm\n• Standard Bowens Mount\n• Light Stand aluminium tinggi max 2 meter\n• Lampu LED 150W 5600K Daylight\n• Remote Control & Diffuser Cloth',
-      location: 'Gedung PKM Polines Lt. 2',
-      maxLoanDays: 2,
-      operationalHours: '09.00 - 16.00 WIB',
-    ),
-    AlatItem(
-      id: 'INV-RB-001',
-      assetId: '#ROB-01',
-      name: 'Arduino Mega 2560 + Complete Sensor Pack',
-      ukm: 'UKM ROBOTIKA',
-      category: 'UKM Robotika',
-      tag: '37 Sensor',
-      isAvailable: true,
-      imageUrl:
-          'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/v0xxic3q_expires_30_days.png',
-      galleryImages: [
-        'https://storage.googleapis.com/tagjs-prod.appspot.com/v1/B6VKep8K0B/v0xxic3q_expires_30_days.png',
-        'https://images.unsplash.com/photo-1553406830-ef2513450d76?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1518770660439-4636190af475?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500&auto=format&fit=crop&q=80',
-      ],
-      fallbackIcon: Icons.memory_rounded,
-      description:
-          'Kit mikrokontroler Arduino Mega 2560 rev3 dilengkapi modul lengkap 37 sensor untuk riset automasi, robotika, dan project IoT.',
-      rentalFee: 'Rp 0',
-      packageItems: [
-        'Board Arduino Mega 2560 R3',
-        'Kabel USB Tipe A-to-B',
-        'Sensor Ultrasonik HC-SR04',
-        'Sensor Suhu DHT22 & Suhu IR',
-        'Modul Gyro & Akselerometer MPU6050',
-        'Set Kabel Jumper (40 Pin M-F/M-M)',
-        'Breadboard 830 Titik',
-        'Hard Box Akrilik Kompartemen',
-      ],
-      specifications:
-          '• Mikrokontroler: ATmega2560 (16 MHz)\n• 54 Digital I/O Pins & 16 Analog Inputs\n• Kabel USB tipe A-to-B & Jumper wires\n• 37 Sensor (Ultrasonik, Gyroscope, DHT22, IR, Flame, Gas, dll)\n• Box kompartemen akrilik rapi',
-      location: 'Lab Riset UKM Robotika, Gedung PKM Lt. 1',
-      maxLoanDays: 7,
-      operationalHours: '09.00 - 16.00 WIB',
-    ),
-    AlatItem(
-      id: 'INV-FT-004',
-      assetId: '#DRN-01',
-      name: 'Drone DJI Mini 3 Pro Fly More',
-      ukm: 'UKM FOTOGRAFI',
-      category: 'UKM Fotografi',
-      tag: 'Sub 249g',
-      isAvailable: true,
-      imageUrl: null,
-      galleryImages: [
-        'https://images.unsplash.com/photo-1527977966376-1c8408f9f108?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1508614589041-895b88991e3e?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1473968512647-3e447244af8f?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1506947411487-a56738267384?w=500&auto=format&fit=crop&q=80',
-      ],
-      fallbackIcon: Icons.flight_takeoff_rounded,
-      description:
-          'Drone aerial kompak dengan sensor visual tri-directional obstacle sensing dan perekaman vertikal sejati untuk konten media sosial.',
-      rentalFee: 'Rp 0',
-      packageItems: [
-        'Unit Drone DJI Mini 3 Pro',
-        'Remote DJI RC (Layar Sentuh HD)',
-        '3x Intelligent Flight Battery',
-        'Two-Way Charging Hub',
-        'Gimbal Protector Cover',
-        '3 Pasang Baling-Baling Cadangan',
-        'Shoulder Bag DJI Original',
-      ],
-      specifications:
-          '• Bobot < 249 gram (bebas regulasi ketat)\n• Video 4K/60fps HDR & True Vertical Shooting\n• Remote DJI RC dengan layar sentuh bawaan\n• 3x Intelligent Flight Battery (durasi ~34 mnt/baterai)\n• Two-way Charging Hub & Tas bahu',
-      location: 'Gedung PKM Polines Lt. 2',
-      maxLoanDays: 3,
-      operationalHours: '09.00 - 16.00 WIB',
-    ),
-    AlatItem(
-      id: 'INV-RB-002',
-      assetId: '#PRN-01',
-      name: 'Creality Ender 3 V2 (3D Printer)',
-      ukm: 'UKM ROBOTIKA',
-      category: 'UKM Robotika',
-      tag: 'FDM 0.1mm',
-      isAvailable: true,
-      imageUrl: null,
-      galleryImages: [
-        'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1581092335397-9583fe92d232?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1563770660941-20978e870e26?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1518770660439-4636190af475?w=500&auto=format&fit=crop&q=80',
-      ],
-      fallbackIcon: Icons.precision_manufacturing_rounded,
-      description:
-          'Printer 3D FDM presisi untuk mencetak prototipe mekanik robot, chassis komponen lomba, dan housing elektronik.',
-      rentalFee: 'Rp 0',
-      packageItems: [
-        'Unit Utama 3D Printer Ender 3 V2',
-        'Carborundum Glass Heated Bed',
-        'Spool Holder Dudukan Filamen',
-        'MicroSD 8GB + Adaptor USB',
-        'Toolset Lengkap (Tang, Spatula, Kunci L)',
-        'Sample Filamen PLA 1.75mm (200g)',
-        'Kabel Power EU Standard',
-      ],
-      specifications:
-          '• Volume Cetak: 220 x 220 x 250 mm\n• Silent TMC2208 Stepper Drivers\n• Carborundum Glass Bed (daya rekat optimal)\n• Nozzle 0.4mm, Layer thickness 0.1 - 0.4mm\n• Kompatibel filamen PLA, TPU, PETG',
-      location: 'Lab Riset UKM Robotika, Gedung PKM Lt. 1',
-      maxLoanDays: 5,
-      operationalHours: '09.00 - 16.00 WIB',
-    ),
-    AlatItem(
-      id: 'INV-MS-001',
-      assetId: '#AUD-01',
-      name: 'Audio Interface Focusrite Scarlett 2i2',
-      ukm: 'UKM MUSIK',
-      category: 'UKM Musik',
-      tag: '24-bit 192kHz',
-      isAvailable: true,
-      imageUrl: null,
-      galleryImages: [
-        'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&auto=format&fit=crop&q=80',
-      ],
-      fallbackIcon: Icons.album_rounded,
-      description:
-          'Soundcard recording studio 2 channel berdaya rendah dengan mic preamp legendaris untuk rekaman vokal dan instrumen.',
-      rentalFee: 'Rp 0',
-      packageItems: [
-        'Unit Soundcard Focusrite Scarlett 2i2 Gen 3',
-        'Kabel USB-C to USB-A High-Speed',
-        'Converter Jack 3.5mm ke 6.35mm Gold',
-        'Kabel Mikrofon XLR Balanced 3m',
-        'Pouch Busa Pelindung Anti-Benturan',
-      ],
-      specifications:
-          '• 2x Preamp Scarlett Gen 3 dengan mode Air\n• Resolusi konversi 24-bit/192kHz\n• 2x Combo input XLR/Jack 1/4 inch\n• Headphone output independen dengan volume knob\n• Konektivitas USB-C bus-powered',
-      location: 'Studio Musik UKM, Gedung PKM Lt. 2',
-      maxLoanDays: 3,
-      operationalHours: '09.00 - 16.00 WIB',
-    ),
-  ];
+  List<Map<String, dynamic>> _kategoriList = [];
+  List<AlatItem> _alatList = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _katalogService = widget.katalogService ?? KatalogService();
+    _fetchData();
+  }
 
   @override
   void dispose() {
+    _debounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  List<AlatItem> get _filteredAlatList {
-    return _allAlatList.where((alat) {
-      // Filter kategori
-      if (_selectedCategory != 'Semua' && alat.category != _selectedCategory) {
-        return false;
+  Future<void> _fetchData() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final results = await Future.wait([
+        _katalogService.getKategori(),
+        _katalogService.getAlat(
+          q: _searchQuery.isNotEmpty ? _searchQuery : null,
+          kategoriId: _selectedKategoriId,
+        ),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _kategoriList = results[0];
+        _alatList = results[1].map((e) => AlatItem.fromApi(e)).toList();
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (e is AuthException && e.message.contains('Sesi telah berakhir')) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
       }
+      setState(() {
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _fetchAlat() async {
+    setState(() {
+      _isLoadingAlat = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final list = await _katalogService.getAlat(
+        q: _searchQuery.isNotEmpty ? _searchQuery : null,
+        kategoriId: _selectedKategoriId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _alatList = list.map((e) => AlatItem.fromApi(e)).toList();
+        _isLoadingAlat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (e is AuthException && e.message.contains('Sesi telah berakhir')) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
+      }
+      setState(() {
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+        _isLoadingAlat = false;
+      });
+    }
+  }
+
+  void _onSearchChanged(String val) {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      final trimmed = val.trim();
+      if (_searchQuery != trimmed) {
+        setState(() {
+          _searchQuery = trimmed;
+        });
+        _fetchAlat();
+      }
+    });
+  }
+
+  List<AlatItem> get _filteredAlatList {
+    return _alatList.where((alat) {
       // Filter ketersediaan
       if (_statusFilter == 'Tersedia' && !alat.isAvailable) {
         return false;
       }
       if (_statusFilter == 'Sedang Dipinjam' && alat.isAvailable) {
         return false;
-      }
-      // Filter kata kunci pencarian
-      if (_searchQuery.isNotEmpty) {
-        final query = _searchQuery.toLowerCase();
-        final matchName = alat.name.toLowerCase().contains(query);
-        final matchUkm = alat.ukm.toLowerCase().contains(query);
-        final matchTag = alat.tag.toLowerCase().contains(query);
-        final matchDesc = alat.description.toLowerCase().contains(query);
-        if (!matchName && !matchUkm && !matchTag && !matchDesc) {
-          return false;
-        }
       }
       return true;
     }).toList();
@@ -406,17 +287,21 @@ class _KatalogPageState extends State<KatalogPage> {
       MaterialPageRoute(
         builder: (context) => DetailAlatPage(
           alat: alat,
+          alatId: int.tryParse(alat.id),
+          katalogService: _katalogService,
           onPinjamTap: () {
             if (alat.isAvailable) {
               Navigator.push(
                 context,
                 MaterialPageRoute(
                   builder: (context) => FormPengajuanPinjamPage(
+                    alatId: int.tryParse(alat.id) ?? 0,
                     namaAlat: alat.displayName,
                     namaUkm: alat.ukm,
                     biayaSewa: alat.rentalFee,
                     fotoUrl: alat.imageUrl,
                     fallbackIcon: alat.fallbackIcon,
+                    katalogService: _katalogService,
                   ),
                 ),
               );
@@ -441,11 +326,13 @@ class _KatalogPageState extends State<KatalogPage> {
       context,
       MaterialPageRoute(
         builder: (context) => FormPengajuanPinjamPage(
+          alatId: int.tryParse(alat.id) ?? 0,
           namaAlat: alat.displayName,
           namaUkm: alat.ukm,
           biayaSewa: alat.rentalFee,
           fotoUrl: alat.imageUrl,
           fallbackIcon: alat.fallbackIcon,
+          katalogService: _katalogService,
         ),
       ),
     );
@@ -560,7 +447,12 @@ class _KatalogPageState extends State<KatalogPage> {
             Expanded(
               child: _currentTabIndex == 0
                   ? _buildKatalogTab()
-                  : _buildPlaceholderTab(),
+                  : _currentTabIndex == 1
+                      ? RiwayatPage(
+                          isEmbedded: true,
+                          katalogService: _katalogService,
+                        )
+                      : _buildPlaceholderTab(),
             ),
           ],
         ),
@@ -613,12 +505,12 @@ class _KatalogPageState extends State<KatalogPage> {
           const SizedBox(width: 10),
 
           // Nama aplikasi & Status beranda
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
+                const Text(
                   'INVENTA POLINES',
                   style: TextStyle(
                     color: Color(0xFF004D99),
@@ -628,8 +520,12 @@ class _KatalogPageState extends State<KatalogPage> {
                   ),
                 ),
                 Text(
-                  'Beranda',
-                  style: TextStyle(
+                  _currentTabIndex == 1
+                      ? 'Riwayat Peminjaman'
+                      : _currentTabIndex == 2
+                          ? 'Notifikasi'
+                          : 'Beranda',
+                  style: const TextStyle(
                     color: Color(0xFF111C2D),
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -676,8 +572,7 @@ class _KatalogPageState extends State<KatalogPage> {
 
     return RefreshIndicator(
       onRefresh: () async {
-        await Future.delayed(const Duration(milliseconds: 600));
-        setState(() {});
+        await _fetchData();
       },
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -728,7 +623,7 @@ class _KatalogPageState extends State<KatalogPage> {
                                 color: Color(0xFF727783),
                                 size: 20,
                               ),
-                              suffixIcon: _searchQuery.isNotEmpty
+                              suffixIcon: _searchController.text.isNotEmpty
                                   ? IconButton(
                                       icon: const Icon(
                                         Icons.clear_rounded,
@@ -737,7 +632,9 @@ class _KatalogPageState extends State<KatalogPage> {
                                       ),
                                       onPressed: () {
                                         _searchController.clear();
+                                        _debounceTimer?.cancel();
                                         setState(() => _searchQuery = '');
+                                        _fetchAlat();
                                       },
                                     )
                                   : null,
@@ -745,9 +642,7 @@ class _KatalogPageState extends State<KatalogPage> {
                                   const EdgeInsets.symmetric(vertical: 12),
                               border: InputBorder.none,
                             ),
-                            onChanged: (val) {
-                              setState(() => _searchQuery = val.trim());
-                            },
+                            onChanged: _onSearchChanged,
                           ),
                         ),
                       ),
@@ -834,11 +729,12 @@ class _KatalogPageState extends State<KatalogPage> {
                       InkWell(
                         onTap: () {
                           setState(() {
-                            _selectedCategory = 'Semua';
+                            _selectedKategoriId = null;
                             _statusFilter = 'Semua';
                             _searchQuery = '';
                             _searchController.clear();
                           });
+                          _fetchAlat();
                         },
                         child: const Row(
                           children: [
@@ -864,18 +760,10 @@ class _KatalogPageState extends State<KatalogPage> {
                 ),
                 const SizedBox(height: 12),
 
-                // Daftar Alat (Cards)
+                // Daftar Alat (Cards / Loading / Error / Empty)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: filtered.isEmpty
-                      ? _buildEmptyState()
-                      : Column(
-                          children: filtered
-                              .map(
-                                (alat) => _buildAlatCard(alat),
-                              )
-                              .toList(),
-                        ),
+                  child: _buildAlatSection(filtered),
                 ),
 
                 const SizedBox(height: 18),
@@ -893,22 +781,124 @@ class _KatalogPageState extends State<KatalogPage> {
     );
   }
 
-  /// Horizontal category chips
+  /// Section container untuk daftar alat dengan penanganan state Loading, Error, dan Kosong
+  Widget _buildAlatSection(List<AlatItem> filtered) {
+    if (_isLoading || _isLoadingAlat) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 48),
+        child: const Center(
+          child: CircularProgressIndicator(
+            color: Color(0xFF004D99),
+          ),
+        ),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return _buildErrorState(_errorMessage!);
+    }
+
+    if (filtered.isEmpty) {
+      return _buildEmptyState();
+    }
+
+    return Column(
+      children: filtered.map((alat) => _buildAlatCard(alat)).toList(),
+    );
+  }
+
+  /// Tampilan Error State dengan tombol Coba Lagi
+  Widget _buildErrorState(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 48,
+            color: Color(0xFFDE350B),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF111C2D),
+            ),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: () {
+              if (_kategoriList.isEmpty) {
+                _fetchData();
+              } else {
+                _fetchAlat();
+              }
+            },
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Coba Lagi'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF004D99),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Horizontal category chips dari API backend
   Widget _buildCategoryChips() {
+    final List<Map<String, dynamic>> chips = [
+      {'id': null, 'nama': 'Semua'},
+      ..._kategoriList.map((k) => {
+            'id': k['id'] is int ? k['id'] : int.tryParse(k['id']?.toString() ?? ''),
+            'nama': (k['nama_kategori'] ?? k['nama'] ?? k['kategori'] ?? 'Kategori').toString(),
+          }),
+    ];
+
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
-        children: _categories.map((category) {
-          final isSelected = _selectedCategory == category;
-          final count = category == 'Semua'
-              ? _allAlatList.length
-              : _allAlatList.where((a) => a.category == category).length;
+        children: chips.map((cat) {
+          final catId = cat['id'] as int?;
+          final catName = cat['nama'] as String;
+          final isSelected = _selectedKategoriId == catId;
+
+          int count;
+          if (catId == null) {
+            count = _alatList.length;
+          } else {
+            count = _alatList.where((a) {
+              final aCat = a.category.toLowerCase();
+              return aCat == catName.toLowerCase() ||
+                  a.tag.toLowerCase() == catName.toLowerCase();
+            }).length;
+          }
 
           return Container(
             margin: const EdgeInsets.only(right: 8),
             child: InkWell(
-              onTap: () => setState(() => _selectedCategory = category),
+              onTap: () {
+                if (_selectedKategoriId == catId) return;
+                setState(() {
+                  _selectedKategoriId = catId;
+                });
+                _fetchAlat();
+              },
               borderRadius: BorderRadius.circular(9999),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
@@ -933,7 +923,7 @@ class _KatalogPageState extends State<KatalogPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      category,
+                      catName,
                       style: TextStyle(
                         color:
                             isSelected ? Colors.white : const Color(0xFF424752),
@@ -1283,9 +1273,10 @@ class _KatalogPageState extends State<KatalogPage> {
               setState(() {
                 _searchController.clear();
                 _searchQuery = '';
-                _selectedCategory = 'Semua';
+                _selectedKategoriId = null;
                 _statusFilter = 'Semua';
               });
+              _fetchAlat();
             },
             child: const Text('Reset Semua Filter'),
           ),

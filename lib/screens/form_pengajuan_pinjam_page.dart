@@ -1,6 +1,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../services/auth_service.dart';
+import '../services/katalog_service.dart';
+import '../services/session_service.dart';
 import '../widgets/inventa_widgets.dart';
 
 /// Halaman Form Pengajuan Peminjaman Alat UKM INVENTA.
@@ -9,25 +12,29 @@ import '../widgets/inventa_widgets.dart';
 class FormPengajuanPinjamPage extends StatefulWidget {
   const FormPengajuanPinjamPage({
     super.key,
-    this.namaAlat = 'Sony Alpha A7 III + 24–70mm',
-    this.namaUkm = 'UKM Fotografi Polines',
+    required this.alatId,
+    required this.katalogService,
+    this.namaAlat,
+    this.namaUkm,
     this.biayaSewa = 'Rp 0',
     this.fotoUrl,
     this.fallbackIcon = Icons.camera_alt_rounded,
-    this.namaPemohon = 'Achmad Hanafi',
-    this.nim = '3.34.21.1.01',
-    this.programStudi = 'D3 Teknik Telekomunikasi',
+    this.namaPemohon,
+    this.nim,
+    this.programStudi,
     this.onSubmit,
   });
 
-  final String namaAlat;
-  final String namaUkm;
-  final String biayaSewa;
+  final int alatId;
+  final KatalogService katalogService;
+  final String? namaAlat;
+  final String? namaUkm;
+  final String? biayaSewa;
   final String? fotoUrl;
   final IconData? fallbackIcon;
-  final String namaPemohon;
-  final String nim;
-  final String programStudi;
+  final String? namaPemohon;
+  final String? nim;
+  final String? programStudi;
   final Future<void> Function(Map<String, dynamic> data)? onSubmit;
 
   @override
@@ -41,6 +48,7 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
   late final TextEditingController _alasanController;
   final FocusNode _whatsAppFocusNode = FocusNode();
 
+  int _jumlah = 1;
   late DateTime _pickupDate;
   late TimeOfDay _pickupTime;
   late DateTime _returnDate;
@@ -49,8 +57,8 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
   bool _agreedToTerms = true;
   bool _isSubmitting = false;
 
-  String _fileName = 'KTM_Achmad_Hanafi.pdf';
-  String _fileSize = '1.4 MB';
+  String? _fileName;
+  String? _fileSize;
   bool _hasSpj = false;
   final String _spjName = 'SPJ_Kegiatan_Delegasi.pdf';
   final String _spjSize = '1.8 MB';
@@ -60,23 +68,32 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
   @override
   void initState() {
     super.initState();
-    _whatsAppController = TextEditingController(text: '+62 812-3456-7890');
-    _alasanController = TextEditingController(
-      text:
-          'Untuk keperluan dokumentasi liputan kontingen delegasi lomba Dies Natalis Polines ke-44 di Gedung Serba Guna selama 2 hari.',
+    final user = SessionService.instance.currentUser;
+    _whatsAppController = TextEditingController(
+      text: user?['no_hp']?.toString() ?? '+62 812-3456-7890',
     );
+    _alasanController = TextEditingController();
+    _alasanController.addListener(_onFieldChanged);
 
-    // Default jadwal sesuai desain mock referensi
-    _pickupDate = DateTime(2026, 9, 26);
+    // Default jadwal: besok (terpilih otomatis agar form langsung valid)
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrow = today.add(const Duration(days: 1));
+    _pickupDate = tomorrow;
     _pickupTime = const TimeOfDay(hour: 8, minute: 30);
-    _returnDate = DateTime(2026, 9, 28);
+    _returnDate = tomorrow.add(const Duration(days: 2));
     _returnTime = const TimeOfDay(hour: 16, minute: 0);
 
     _sopTapRecognizer = TapGestureRecognizer()..onTap = _showSopDialog;
   }
 
+  void _onFieldChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _alasanController.removeListener(_onFieldChanged);
     _whatsAppController.dispose();
     _alasanController.dispose();
     _whatsAppFocusNode.dispose();
@@ -135,53 +152,42 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
     return minutes >= 480 && minutes <= 990;
   }
 
-  bool get _isWhatsAppValid {
-    final text = _whatsAppController.text.trim();
-    if (text.isEmpty) return false;
-    final digits = text.replaceAll(RegExp(r'\D'), '');
-    if (digits.length < 10) return false;
-    return text.startsWith('+62') || text.startsWith('08');
+  String _formatApiDate(DateTime dt) {
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
   }
 
   bool get _isAlasanValid {
-    return _alasanController.text.trim().length >= 20;
+    return _alasanController.text.trim().isNotEmpty;
   }
 
   bool get _isJadwalValid {
-    final pickup = DateTime(
-      _pickupDate.year,
-      _pickupDate.month,
-      _pickupDate.day,
-      _pickupTime.hour,
-      _pickupTime.minute,
-    );
-    final returnDt = DateTime(
-      _returnDate.year,
-      _returnDate.month,
-      _returnDate.day,
-      _returnTime.hour,
-      _returnTime.minute,
-    );
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final pickupDay =
+        DateTime(_pickupDate.year, _pickupDate.month, _pickupDate.day);
+    final returnDay =
+        DateTime(_returnDate.year, _returnDate.month, _returnDate.day);
 
-    if (!returnDt.isAfter(pickup)) return false;
-    if (!_isTimeWithinOperasional(_pickupTime)) return false;
-    if (!_isTimeWithinOperasional(_returnTime)) return false;
+    if (pickupDay.isBefore(today)) return false;
+    if (returnDay.isBefore(pickupDay)) return false;
     return true;
   }
 
   bool get _isFormReady =>
-      _isWhatsAppValid && _isAlasanValid && _isJadwalValid && _agreedToTerms;
+      _isAlasanValid && _isJadwalValid && _agreedToTerms;
 
   Future<void> _pickPickupDateTime() async {
     final now = DateTime.now();
-    final firstDate = _pickupDate.isBefore(now)
-        ? _pickupDate
-        : DateTime(now.year, now.month, now.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final firstDate = today;
     final lastDate = DateTime(now.year + 2);
 
     final pickedDate = await showDatePicker(
       context: context,
-      initialDate: _pickupDate,
+      initialDate: _pickupDate.isBefore(firstDate) ? firstDate : _pickupDate,
       firstDate: firstDate,
       lastDate: lastDate,
       helpText: 'PILIH TANGGAL PENGAMBILAN',
@@ -215,17 +221,13 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
         _pickupDate.year,
         _pickupDate.month,
         _pickupDate.day,
-        _pickupTime.hour,
-        _pickupTime.minute,
       );
       final currentReturn = DateTime(
         _returnDate.year,
         _returnDate.month,
         _returnDate.day,
-        _returnTime.hour,
-        _returnTime.minute,
       );
-      if (!currentReturn.isAfter(currentPickup)) {
+      if (currentReturn.isBefore(currentPickup)) {
         _returnDate = _pickupDate.add(const Duration(days: 2));
       }
     });
@@ -255,26 +257,22 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
     );
     if (pickedTime == null || !mounted) return;
 
-    final newReturn = DateTime(
+    final newReturnDay = DateTime(
       pickedDate.year,
       pickedDate.month,
       pickedDate.day,
-      pickedTime.hour,
-      pickedTime.minute,
     );
-    final pickup = DateTime(
+    final pickupDay = DateTime(
       _pickupDate.year,
       _pickupDate.month,
       _pickupDate.day,
-      _pickupTime.hour,
-      _pickupTime.minute,
     );
 
-    if (!newReturn.isAfter(pickup)) {
+    if (newReturnDay.isBefore(pickupDay)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Waktu pengembalian harus setelah waktu pengambilan alat.',
+            'Tanggal pengembalian tidak boleh sebelum tanggal pinjam.',
           ),
           backgroundColor: InventaColors.error,
         ),
@@ -349,21 +347,32 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
     );
   }
 
-  void _simulateChangeFile() {
+  void _pickKtmFile() {
+    final user = SessionService.instance.currentUser;
+    final rawName = user?['nama']?.toString() ?? 'Mahasiswa';
+    final safeName = rawName.replaceAll(RegExp(r'\s+'), '_');
     setState(() {
-      if (_fileName.startsWith('KTM')) {
-        _fileName = 'Surat_Pengantar_Jurusan_Telekomunikasi.pdf';
-        _fileSize = '2.3 MB';
-      } else {
-        _fileName = 'KTM_Achmad_Hanafi.pdf';
-        _fileSize = '1.4 MB';
-      }
+      _fileName = 'KTM_$safeName.pdf';
+      _fileSize = '1.4 MB';
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Berkas berhasil diperbarui: $_fileName'),
+        content: Text('Berkas berhasil dipilih: $_fileName'),
         backgroundColor: InventaColors.success,
         duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _removeKtmFile() {
+    setState(() {
+      _fileName = null;
+      _fileSize = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Berkas berhasil dihapus.'),
+        duration: Duration(seconds: 2),
       ),
     );
   }
@@ -387,35 +396,30 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
 
   Future<void> _submitPengajuan() async {
     FocusScope.of(context).unfocus();
+    if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) return;
     if (!_isFormReady) return;
 
     setState(() => _isSubmitting = true);
 
-    final payload = {
-      'nama_alat': widget.namaAlat,
-      'nama_ukm': widget.namaUkm,
-      'biaya_sewa': widget.biayaSewa,
-      'nama_pemohon': widget.namaPemohon,
-      'nim': widget.nim,
-      'program_studi': widget.programStudi,
-      'no_whatsapp': _whatsAppController.text.trim(),
-      'tgl_pengambilan': _pickupDate.toIso8601String(),
-      'jam_pengambilan': '${_pickupTime.hour}:${_pickupTime.minute}',
-      'tgl_pengembalian': _returnDate.toIso8601String(),
-      'jam_pengembalian': '${_returnTime.hour}:${_returnTime.minute}',
-      'durasi_hari': _durasiHari,
-      'alasan_peminjaman': _alasanController.text.trim(),
-      'berkas_ktm': _fileName,
-      'berkas_spj': _hasSpj ? _spjName : null,
-    };
-
     try {
       if (widget.onSubmit != null) {
+        final payload = {
+          'alat_id': widget.alatId,
+          'jumlah': _jumlah,
+          'tanggal_pinjam': _formatApiDate(_pickupDate),
+          'tanggal_kembali': _formatApiDate(_returnDate),
+          'keperluan': _alasanController.text.trim(),
+        };
         await widget.onSubmit!(payload);
       } else {
-        // Simulasi latensi kirim data pengajuan
-        await Future.delayed(const Duration(milliseconds: 700));
+        await widget.katalogService.ajukanPeminjaman(
+          alatId: widget.alatId,
+          jumlah: _jumlah,
+          tanggalPinjam: _formatApiDate(_pickupDate),
+          tanggalKembali: _formatApiDate(_returnDate),
+          keperluan: _alasanController.text.trim(),
+        );
       }
 
       if (!mounted) return;
@@ -426,16 +430,18 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
           duration: Duration(seconds: 2),
         ),
       );
-      Navigator.pop(context);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Terjadi kesalahan saat mengirim pengajuan.'),
-            backgroundColor: InventaColors.error,
-          ),
-        );
-      }
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is AuthException
+          ? e.message
+          : e.toString().replaceFirst('Exception: ', '');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: InventaColors.error,
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -562,107 +568,186 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
         ],
       ),
       padding: const EdgeInsets.all(14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
         children: [
-          // Foto Alat
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              width: 72,
-              height: 72,
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0xFF0F2648),
-                    Color(0xFF0A192F),
-                  ],
-                ),
-              ),
-              child: widget.fotoUrl != null
-                  ? Image.network(
-                      widget.fotoUrl!,
-                      fit: BoxFit.contain,
-                      errorBuilder: (ctx, err, st) {
-                        return Center(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // Foto Alat
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFF0F2648),
+                        Color(0xFF0A192F),
+                      ],
+                    ),
+                  ),
+                  child: widget.fotoUrl != null
+                      ? Image.network(
+                          widget.fotoUrl!,
+                          fit: BoxFit.contain,
+                          errorBuilder: (ctx, err, st) {
+                            return Center(
+                              child: Icon(
+                                widget.fallbackIcon ?? Icons.camera_alt_rounded,
+                                size: 34,
+                                color: Colors.white,
+                              ),
+                            );
+                          },
+                        )
+                      : Center(
                           child: Icon(
                             widget.fallbackIcon ?? Icons.camera_alt_rounded,
                             size: 34,
                             color: Colors.white,
                           ),
-                        );
-                      },
-                    )
-                  : Center(
-                      child: Icon(
-                        widget.fallbackIcon ?? Icons.camera_alt_rounded,
-                        size: 34,
-                        color: Colors.white,
+                        ),
+                ),
+              ),
+              const SizedBox(width: 14),
+
+              // Detail Singkat
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.namaAlat ?? 'Alat Inventaris',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF111C2D),
+                        height: 1.25,
                       ),
                     ),
-            ),
-          ),
-          const SizedBox(width: 14),
-
-          // Detail Singkat
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.namaAlat,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF111C2D),
-                    height: 1.25,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.camera_alt_outlined,
-                      size: 13,
-                      color: Color(0xFF15558E),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        widget.namaUkm,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.camera_alt_outlined,
+                          size: 13,
                           color: Color(0xFF15558E),
                         ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            widget.namaUkm ?? 'UKM Fotografi Polines',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF15558E),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Biaya Sewa',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    Text(
+                      widget.biayaSewa ?? 'Rp 0',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF08745A),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Biaya Sewa',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: Color(0xFF64748B),
-                  ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Jumlah Pinjam',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF475569),
                 ),
-                Text(
-                  widget.biayaSewa,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF08745A),
+              ),
+              Row(
+                children: [
+                  InkWell(
+                    onTap: _jumlah > 1
+                        ? () => setState(() => _jumlah--)
+                        : null,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                        borderRadius: BorderRadius.circular(6),
+                        color: _jumlah > 1
+                            ? const Color(0xFFF8FAFC)
+                            : const Color(0xFFF1F5F9),
+                      ),
+                      child: Icon(
+                        Icons.remove,
+                        size: 16,
+                        color: _jumlah > 1
+                            ? const Color(0xFF1E293B)
+                            : const Color(0xFF94A3B8),
+                      ),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 40),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      '$_jumlah',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => setState(() => _jumlah++),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                        borderRadius: BorderRadius.circular(6),
+                        color: const Color(0xFFF8FAFC),
+                      ),
+                      child: const Icon(
+                        Icons.add,
+                        size: 16,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ],
       ),
@@ -740,11 +825,27 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
             ),
             child: Column(
               children: [
-                _buildInfoRow('Nama Mahasiswa', widget.namaPemohon),
+                _buildInfoRow(
+                  'Nama Mahasiswa',
+                  widget.namaPemohon ??
+                      SessionService.instance.currentUser?['nama']?.toString() ??
+                      '-',
+                ),
                 const SizedBox(height: 8),
-                _buildInfoRow('NIM', widget.nim),
+                _buildInfoRow(
+                  'NIM',
+                  widget.nim ??
+                      SessionService.instance.currentUser?['nim']?.toString() ??
+                      '-',
+                ),
                 const SizedBox(height: 8),
-                _buildInfoRow('Program Studi', widget.programStudi),
+                _buildInfoRow(
+                  'Program Studi',
+                  widget.programStudi ??
+                      SessionService.instance.currentUser?['prodi']?.toString() ??
+                      SessionService.instance.currentUser?['program_studi']?.toString() ??
+                      '-',
+                ),
               ],
             ),
           ),
@@ -816,13 +917,10 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
             ),
             validator: (value) {
               final text = value?.trim() ?? '';
-              if (text.isEmpty) return 'Nomor WhatsApp wajib diisi.';
-              if (!text.startsWith('+62') && !text.startsWith('08')) {
-                return 'Format nomor harus diawali +62 atau 08.';
-              }
+              if (text.isEmpty) return null;
               final digits = text.replaceAll(RegExp(r'\D'), '');
-              if (digits.length < 10) {
-                return 'Nomor WhatsApp minimal 10 digit angka.';
+              if (digits.length < 8) {
+                return 'Nomor WhatsApp minimal 8 digit angka.';
               }
               return null;
             },
@@ -1149,6 +1247,7 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
           TextFormField(
             controller: _alasanController,
             maxLines: 3,
+            onChanged: (_) => setState(() {}),
             style: const TextStyle(
               fontSize: 12,
               color: Color(0xFF334155),
@@ -1179,18 +1278,15 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
             ),
             validator: (value) {
               final text = value?.trim() ?? '';
-              if (text.isEmpty) return 'Alasan peminjaman wajib diisi.';
-              if (text.length < 20) {
-                return 'Tuliskan alasan peminjaman minimal 20 karakter.';
-              }
+              if (text.isEmpty) return 'Keperluan peminjaman wajib diisi.';
               return null;
             },
           ),
           const SizedBox(height: 14),
 
-          // Berkas KTM / Surat Pengantar
+          // Berkas KTM / Surat Pengantar (Opsional)
           const Text(
-            'Surat Pengantar / KTM (Maks. 5 MB)',
+            'Surat Pengantar / KTM (Opsional)',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -1198,90 +1294,125 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
             ),
           ),
           const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEFF4FE),
+          if (_fileName == null)
+            InkWell(
+              onTap: _pickKtmFile,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFD6E4FF)),
-            ),
-            child: Row(
-              children: [
-                // Ikon PDF Merah
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFDE8E8),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(
-                    Icons.picture_as_pdf_outlined,
-                    color: Color(0xFFDC2626),
-                    size: 20,
-                  ),
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF4FE),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFD6E4FF)),
                 ),
-                const SizedBox(width: 10),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.upload_file_rounded,
+                      size: 18,
+                      color: Color(0xFF15558E),
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'Pilih Berkas KTM / Surat Pengantar',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF15558E),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF4FE),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFD6E4FF)),
+              ),
+              child: Row(
+                children: [
+                  // Ikon PDF Merah
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFDE8E8),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.picture_as_pdf_outlined,
+                      color: Color(0xFFDC2626),
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
 
-                // Nama File & Status
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _fileName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF111C2D),
+                  // Nama File & Status
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _fileName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF111C2D),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.check_rounded,
-                            size: 13,
-                            color: Color(0xFF08745A),
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '$_fileSize • ',
-                            style: const TextStyle(
-                              fontSize: 11,
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.check_rounded,
+                              size: 13,
                               color: Color(0xFF08745A),
-                              fontWeight: FontWeight.w600,
                             ),
-                          ),
-                          const Text(
-                            'Terunggah',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF08745A),
-                              fontWeight: FontWeight.w700,
+                            const SizedBox(width: 3),
+                            Text(
+                              '${_fileSize ?? '1.4 MB'} • ',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF08745A),
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                            const Text(
+                              'Terunggah',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF08745A),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
 
-                // Ikon Ganti Berkas (Simulasi)
-                IconButton(
-                  tooltip: 'Ganti berkas',
-                  icon: const Icon(
-                    Icons.sync_rounded,
-                    size: 19,
-                    color: Color(0xFF64748B),
+                  // Ikon Hapus Berkas
+                  IconButton(
+                    tooltip: 'Hapus berkas',
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: Color(0xFF64748B),
+                    ),
+                    onPressed: _removeKtmFile,
                   ),
-                  onPressed: _simulateChangeFile,
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           const SizedBox(height: 10),
 
           // Berkas SPJ Opsional (Jika Ditambahkan)
