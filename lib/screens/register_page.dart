@@ -416,7 +416,8 @@ class _RegisterPageState extends State<RegisterPage> {
       setState(() {
         _selectedProdi = selected;
       });
-      _formKey.currentState?.validate();
+      // Jangan panggil validate() di sini — itu akan memicu error
+      // pada semua field sebelum user menekan tombol submit.
     }
   }
 
@@ -435,6 +436,7 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
           child: Form(
             key: _formKey,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -496,8 +498,10 @@ class _RegisterPageState extends State<RegisterPage> {
                 ),
                 const SizedBox(height: 9),
                 FormField<ProdiItem>(
+                  key: ValueKey(_selectedProdi?.id),
                   initialValue: _selectedProdi,
-                  validator: (v) {
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  validator: (_) {
                     if (_selectedProdi == null) {
                       return 'Program studi wajib dipilih.';
                     }

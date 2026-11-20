@@ -468,6 +468,66 @@ class AuthService {
           : 'Gagal memperbarui foto KTM (HTTP ${response.statusCode}).',
     );
   }
+
+  /// Memperbarui foto profil mahasiswa yang sudah login.
+  /// POST $_baseUrl/update-foto-profil  (multipart, auth Bearer token)
+  /// File disimpan di server di folder /profil/ (kolom foto_profil di tabel pengguna).
+  /// Mengembalikan nama file / path baru yang disimpan di server, atau null jika gagal.
+  Future<String?> updateFotoProfil({
+    required Uint8List profilBytes,
+    required String accessToken,
+    String? fileName,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/update-foto-profil');
+    late final http.Response response;
+
+    try {
+      final request = http.MultipartRequest('POST', uri);
+      request.headers['Accept'] = 'application/json';
+      request.headers['Authorization'] = 'Bearer $accessToken';
+
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'foto_profil',
+          profilBytes,
+          filename: fileName ?? 'profil.jpg',
+        ),
+      );
+
+      final streamed =
+          await _client.send(request).timeout(const Duration(seconds: 20));
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return data['foto_profil']?.toString();
+    }
+
+    final message = data['message']?.toString();
+    throw AuthException(
+      message != null && message.isNotEmpty
+          ? message
+          : 'Gagal memperbarui foto profil (HTTP ${response.statusCode}).',
+    );
+  }
 }
 
 class AuthSession {

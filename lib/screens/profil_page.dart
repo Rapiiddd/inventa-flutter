@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -38,6 +37,10 @@ class _ProfilPageState extends State<ProfilPage> {
   bool _notifikasiPengembalian = true;
   Uint8List? _fotoKtmBytes;
 
+  // ── Foto Profil (terpisah dari foto KTM) ─────────────────────────────────
+  Uint8List? _fotoProfil;
+  bool _isUploadingProfil = false;
+
   String get _userId =>
       _userData['id']?.toString() ??
       _userData['userId']?.toString() ??
@@ -51,7 +54,7 @@ class _ProfilPageState extends State<ProfilPage> {
     _initUserData();
     _loadAcademicFromPrefs();
     _loadFotoKtm();
-    FotoProfilService.instance.load(_userId);
+    _loadFotoProfil();
   }
 
   void _initUserData() {
@@ -64,6 +67,7 @@ class _ProfilPageState extends State<ProfilPage> {
     final rawJurusan = user['jurusan']?.toString();
     final rawSemester = user['semester']?.toString();
     final rawFotoKtm = user['foto_ktm']?.toString();
+    final rawFotoProfil = user['foto_profil']?.toString();
 
     _userData = {
       'id': user['id'] ?? user['userId'],
@@ -75,6 +79,8 @@ class _ProfilPageState extends State<ProfilPage> {
       'email': (rawEmail != null && rawEmail.trim().isNotEmpty && rawEmail != '-') ? rawEmail.trim() : '-',
       'no_hp': (rawHp != null && rawHp.trim().isNotEmpty && rawHp != '-') ? rawHp.trim() : '-',
       'foto_ktm': (rawFotoKtm != null && rawFotoKtm.trim().isNotEmpty && rawFotoKtm != '-') ? rawFotoKtm.trim() : null,
+      // Kolom foto_profil dari tabel pengguna (terpisah dari foto_ktm)
+      'foto_profil': (rawFotoProfil != null && rawFotoProfil.trim().isNotEmpty && rawFotoProfil != '-') ? rawFotoProfil.trim() : null,
       'total_pinjam': user['total_pinjam'] ?? 14,
       'tepat_waktu': user['tepat_waktu'] ?? '100%',
       'bebas_denda': user['bebas_denda'] ?? 'Rp 0',
@@ -103,15 +109,13 @@ class _ProfilPageState extends State<ProfilPage> {
     }
 
     // Cek juga dari SharedPreferences bila tersimpan saat register/sesi sebelumnya
+    // Hanya cari key foto_ktm (foto profil sudah dipisah ke _loadFotoProfil)
     try {
       final prefs = await SharedPreferences.getInstance();
       final keys = [
         'foto_ktm_$_userId',
         if (_userData['nim'] != null && _userData['nim'] != '-') 'foto_ktm_${_userData['nim']}',
         if (_userData['email'] != null && _userData['email'] != '-') 'foto_ktm_${_userData['email']}',
-        'foto_profil_$_userId',
-        if (_userData['nim'] != null && _userData['nim'] != '-') 'foto_profil_${_userData['nim']}',
-        if (_userData['email'] != null && _userData['email'] != '-') 'foto_profil_${_userData['email']}',
       ];
       for (final k in keys) {
         final b64 = prefs.getString(k);
@@ -128,6 +132,105 @@ class _ProfilPageState extends State<ProfilPage> {
         }
       }
     } catch (_) {}
+  }
+
+  /// Memuat foto profil dari kolom `foto_profil` tabel pengguna.
+  /// File disimpan di storage server.
+  /// Prioritas: cache bytes lokal → URL server (foto_profil dari DB)
+  Future<void> _loadFotoProfil() async {
+    // 1. Coba dari cache SharedPreferences lokal
+    final cachedBytes = await FotoProfilService.instance.load(_userId);
+    if (cachedBytes != null && mounted) {
+      setState(() => _fotoProfil = cachedBytes);
+      return;
+    }
+
+    // 2. Coba dari kolom foto_profil (nama file / URL dari server)
+    final fotoProfilValue = _userData['foto_profil']?.toString();
+    if (fotoProfilValue != null && fotoProfilValue.isNotEmpty) {
+      final baseUrl = AuthService.lastBaseUrl ?? '';
+      final bytes = await FotoProfilService.instance.loadFromServer(
+        userId: _userId,
+        fotoProfilValue: fotoProfilValue,
+        baseUrl: baseUrl,
+      );
+      if (bytes != null && mounted) {
+        setState(() => _fotoProfil = bytes);
+      }
+    }
+  }
+
+  /// Pilih & upload foto profil (JPG/JPEG/PNG, maks 2 MB).
+  /// Tersimpan di storage server.
+  /// Data diambil dari kolom `foto_profil` di tabel pengguna.
+  Future<void> _pickAndUploadFotoProfil() async {
+    await FotoProfilService.showPhotoPickerBottomSheet(
+      context: context,
+      hasExistingPhoto: _fotoProfil != null,
+      onPhotoSelected: (Uint8List bytes, String fileName) async {
+        // Preview sementara
+        if (mounted) {
+          setState(() {
+            _fotoProfil = bytes;
+            _isUploadingProfil = true;
+          });
+        }
+
+        // Simpan ke cache lokal
+        await FotoProfilService.instance.save(_userId, bytes);
+
+        // Upload ke server
+        String? serverMsg;
+        try {
+          final token = SessionService.instance.accessToken;
+          final svc = widget.authService;
+          if (svc != null && token != null && token.isNotEmpty) {
+            final namaFile = await svc.updateFotoProfil(
+              profilBytes: bytes,
+              accessToken: token,
+              fileName: fileName,
+            );
+            if (namaFile != null) {
+              // Perbarui kolom foto_profil di sesi lokal
+              await SessionService.instance.updateUserData({'foto_profil': namaFile});
+              if (mounted) {
+                setState(() => _userData['foto_profil'] = namaFile);
+              }
+              // Simpan URL server ke cache
+              final baseUrl = AuthService.lastBaseUrl ?? '';
+              final cleanBase = baseUrl.replaceFirst(RegExp(r'/api.*$'), '');
+              final url = '$cleanBase/storage/profil/$namaFile';
+              await FotoProfilService.instance.saveUrl(_userId, url);
+            }
+          } else {
+            serverMsg = 'Token tidak ditemukan, foto hanya disimpan lokal.';
+          }
+        } catch (e) {
+          serverMsg = 'Upload gagal: $e';
+        }
+
+        if (mounted) {
+          setState(() => _isUploadingProfil = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(serverMsg ?? 'Foto profil berhasil diperbarui.'),
+              backgroundColor:
+                  serverMsg != null ? const Color(0xFFD92D20) : const Color(0xFF12B76A),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      },
+      onPhotoRemoved: () async {
+        await FotoProfilService.instance.clear(_userId);
+        if (mounted) {
+          setState(() {
+            _fotoProfil = null;
+            _userData['foto_profil'] = null;
+          });
+        }
+      },
+    );
   }
 
   Future<void> _loadAcademicFromPrefs() async {
@@ -178,7 +281,7 @@ class _ProfilPageState extends State<ProfilPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) {
-          final currentSavedPhoto = _fotoKtmBytes ?? FotoProfilService.instance.fotoNotifier.value;
+          final currentSavedPhoto = _fotoKtmBytes;
           final photoToShow = tempPhotoBytes ?? currentSavedPhoto;
           final isPreviewing = tempPhotoBytes != null;
           final hasSavedPhoto = currentSavedPhoto != null;
@@ -788,35 +891,6 @@ class _ProfilPageState extends State<ProfilPage> {
             splashRadius: 20,
             tooltip: 'Bantuan',
           ),
-
-          // Avatar Bulat Biru
-          ValueListenableBuilder<Uint8List?>(
-            valueListenable: FotoProfilService.instance.fotoNotifier,
-            builder: (context, fotoBytes, _) {
-              return Container(
-                width: 34,
-                height: 34,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Color(0xFF004AA0),
-                ),
-                clipBehavior: Clip.antiAlias,
-                alignment: Alignment.center,
-                child: fotoBytes != null
-                    ? Image.memory(
-                        fotoBytes,
-                        width: 34,
-                        height: 34,
-                        fit: BoxFit.cover,
-                      )
-                    : const Icon(
-                        Icons.person_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-              );
-            },
-          ),
         ],
       ),
     );
@@ -845,29 +919,34 @@ class _ProfilPageState extends State<ProfilPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Avatar AH + checkmark badge
+              // Avatar Foto Profil (ketuk untuk ubah, TERPISAH dari foto KTM)
               Stack(
                 clipBehavior: Clip.none,
                 children: [
                   GestureDetector(
-                    onTap: _showKtmDialog,
-                    child: ValueListenableBuilder<Uint8List?>(
-                      valueListenable: FotoProfilService.instance.fotoNotifier,
-                      builder: (context, fotoBytes, _) {
-                        final displayFoto = fotoBytes ?? _fotoKtmBytes;
-                        return Container(
-                          width: 58,
-                          height: 58,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFF004AA0),
-                            border: Border.all(color: Colors.white, width: 2),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          alignment: Alignment.center,
-                          child: displayFoto != null
+                    onTap: _pickAndUploadFotoProfil,
+                    child: Container(
+                      width: 58,
+                      height: 58,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFF004AA0),
+                        border: Border.all(color: Colors.white, width: 2),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      alignment: Alignment.center,
+                      child: _isUploadingProfil
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2.5,
+                              ),
+                            )
+                          : _fotoProfil != null
                               ? Image.memory(
-                                  displayFoto,
+                                  _fotoProfil!,
                                   width: 58,
                                   height: 58,
                                   fit: BoxFit.cover,
@@ -880,25 +959,27 @@ class _ProfilPageState extends State<ProfilPage> {
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                        );
-                      },
                     ),
                   ),
+                  // Badge kamera (ubah foto profil)
                   Positioned(
                     bottom: -2,
                     right: -2,
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF12B76A),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                      child: const Icon(
-                        Icons.check_rounded,
-                        color: Colors.white,
-                        size: 12,
+                    child: GestureDetector(
+                      onTap: _pickAndUploadFotoProfil,
+                      child: Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF004AA0),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: const Icon(
+                          Icons.camera_alt_rounded,
+                          color: Colors.white,
+                          size: 11,
+                        ),
                       ),
                     ),
                   ),
@@ -1349,15 +1430,6 @@ class _ProfilPageState extends State<ProfilPage> {
           ),
           child: Column(
             children: [
-              _buildSettingItem(
-                icon: Icons.description_outlined,
-                title: 'Berkas KTM & Surat Tugas UKM',
-                subtitle: '2 berkas aktif diunggah',
-                onTap: () {
-                  _showUploadedFilesDialog();
-                },
-              ),
-              const Divider(height: 1, indent: 56, color: Color(0xFFF2F4F7)),
               _buildSettingItem(
                 icon: Icons.receipt_long_outlined,
                 title: 'Riwayat',
