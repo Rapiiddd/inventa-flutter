@@ -70,6 +70,7 @@ class _InventaHome extends StatelessWidget {
         if (session != null) {
           return KatalogPage(
             user: session.user,
+            authService: _authService,
             onLogout: () async {
               await SessionService.instance.clear();
             },
@@ -88,6 +89,7 @@ class _InventaHome extends StatelessWidget {
               MaterialPageRoute(
                 builder: (context) => KatalogPage(
                   user: SessionService.instance.currentUser,
+                  authService: _authService,
                   onLogout: () async {
                     await SessionService.instance.clear();
                   },

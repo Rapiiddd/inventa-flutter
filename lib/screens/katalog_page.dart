@@ -151,11 +151,13 @@ class KatalogPage extends StatefulWidget {
     this.user,
     this.onLogout,
     this.katalogService,
+    this.authService,
   });
 
   final Map<String, dynamic>? user;
   final VoidCallback? onLogout;
   final KatalogService? katalogService;
+  final AuthService? authService;
 
   @override
   State<KatalogPage> createState() => _KatalogPageState();
@@ -1504,6 +1506,7 @@ class _KatalogPageState extends State<KatalogPage> {
                 builder: (context) => ProfilPage(
                   user: widget.user,
                   onLogout: widget.onLogout,
+                  authService: widget.authService,
                 ),
               ),
             );
