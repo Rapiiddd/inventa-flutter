@@ -449,12 +449,13 @@ class _KatalogPageState extends State<KatalogPage> {
             Expanded(
               child: _currentTabIndex == 0
                   ? _buildKatalogTab()
-                  : _currentTabIndex == 1
-                      ? RiwayatPage(
-                          isEmbedded: true,
-                          katalogService: _katalogService,
-                        )
-                      : _buildPlaceholderTab(),
+                  // Riwayat dialihkan ke placeholder tab karena endpoint API peminjaman/riwayat belum aktif di web
+                  // : _currentTabIndex == 1
+                  //     ? RiwayatPage(
+                  //         isEmbedded: true,
+                  //         katalogService: _katalogService,
+                  //       )
+                  : _buildPlaceholderTab(),
             ),
           ],
         ),
