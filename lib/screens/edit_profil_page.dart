@@ -119,7 +119,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
     await FotoProfilService.showPhotoPickerBottomSheet(
       context: context,
       hasExistingPhoto: hasExistingPhoto,
-      onPhotoSelected: (bytes) async {
+      onPhotoSelected: (bytes, fileName) async {
         await FotoProfilService.instance.save(_userId, bytes);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

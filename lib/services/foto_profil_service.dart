@@ -1,30 +1,53 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Service untuk mengelola foto profil mahasiswa secara lokal (base64)
-/// di SharedPreferences serta sinkronisasi reaktif via ValueNotifier.
+/// Service untuk mengelola foto profil mahasiswa.
+///
+/// Foto profil (kolom `foto_profil` di tabel pengguna) TERPISAH dari foto KTM.
+/// File disimpan di server: /var/www/html/inventa/storage/app/public/profil/
+///
+/// Prioritas tampilan:
+///   1. Bytes lokal (foto baru dipilih dari device, belum di-upload)
+///   2. Bytes yang sudah disimpan di SharedPreferences (cache lokal)
+///   3. Gambar dari URL server (foto_profil dari database)
 class FotoProfilService {
   FotoProfilService._();
   static final FotoProfilService instance = FotoProfilService._();
 
-  /// ValueNotifier global untuk menyinkronkan foto profil di seluruh aplikasi secara instan.
+  /// ValueNotifier global untuk menyinkronkan foto profil (bytes) di seluruh aplikasi.
   final ValueNotifier<Uint8List?> fotoNotifier = ValueNotifier<Uint8List?>(null);
+
+  /// ValueNotifier untuk URL foto profil dari server (kolom foto_profil).
+  final ValueNotifier<String?> fotoUrlNotifier = ValueNotifier<String?>(null);
 
   String _getKey(String? userId) {
     final cleanId = (userId == null || userId.trim().isEmpty) ? 'guest' : userId.trim();
     return 'foto_profil_$cleanId';
   }
 
-  /// Memuat foto profil dari SharedPreferences berdasarkan userId.
+  String _getUrlKey(String? userId) {
+    final cleanId = (userId == null || userId.trim().isEmpty) ? 'guest' : userId.trim();
+    return 'foto_profil_url_$cleanId';
+  }
+
+  /// Memuat foto profil dari SharedPreferences (cache bytes) berdasarkan userId.
+  /// Jika tidak ada cache bytes, coba gunakan URL yang tersimpan.
   Future<Uint8List?> load(String? userId) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final key = _getKey(userId);
-      final base64String = prefs.getString(key);
+      // Load cached URL
+      final savedUrl = prefs.getString(_getUrlKey(userId));
+      if (savedUrl != null && savedUrl.isNotEmpty) {
+        fotoUrlNotifier.value = savedUrl;
+      }
+      // Load cached bytes
+      final base64String = prefs.getString(_getKey(userId));
       if (base64String != null && base64String.isNotEmpty) {
         final bytes = base64Decode(base64String);
         fotoNotifier.value = bytes;
@@ -34,6 +57,44 @@ class FotoProfilService {
       debugPrint('Gagal memuat foto profil: $e');
     }
     fotoNotifier.value = null;
+    return null;
+  }
+
+  /// Memuat foto profil dari URL server (kolom foto_profil di tabel pengguna).
+  /// Menyimpan bytes ke cache lokal setelah berhasil diunduh.
+  Future<Uint8List?> loadFromServer({
+    required String? userId,
+    required String? fotoProfilValue,
+    required String baseUrl,
+  }) async {
+    if (fotoProfilValue == null || fotoProfilValue.trim().isEmpty) return null;
+
+    // Jika sudah berupa URL lengkap
+    String url = fotoProfilValue.trim();
+    if (!url.startsWith('http')) {
+      // Buat URL lengkap dari nama file
+      final cleanBase = baseUrl.replaceFirst(RegExp(r'/api.*$'), '');
+      url = '$cleanBase/storage/profil/$url';
+    }
+
+    fotoUrlNotifier.value = url;
+
+    // Simpan URL ke prefs
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_getUrlKey(userId), url);
+    } catch (_) {}
+
+    // Unduh bytes
+    try {
+      final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        await save(userId, response.bodyBytes);
+        return response.bodyBytes;
+      }
+    } catch (e) {
+      debugPrint('Gagal mengunduh foto profil dari server: $e');
+    }
     return null;
   }
 
@@ -54,14 +115,28 @@ class FotoProfilService {
     }
   }
 
-  /// Menghapus foto profil dari SharedPreferences.
+  /// Menyimpan URL foto profil server ke cache.
+  Future<void> saveUrl(String? userId, String url) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_getUrlKey(userId), url);
+      fotoUrlNotifier.value = url;
+    } catch (e) {
+      debugPrint('Gagal menyimpan URL foto profil: $e');
+    }
+  }
+
+  /// Menghapus foto profil dari SharedPreferences (cache lokal + URL).
   Future<bool> clear(String? userId) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final key = _getKey(userId);
+      final urlKey = _getUrlKey(userId);
+      await prefs.remove(urlKey);
       final success = await prefs.remove(key);
       if (success) {
         fotoNotifier.value = null;
+        fotoUrlNotifier.value = null;
       }
       return success;
     } catch (e) {
@@ -70,7 +145,7 @@ class FotoProfilService {
     }
   }
 
-  /// Validasi berkas foto: hanya JPG/PNG dan maksimal 2 MB (2 * 1024 * 1024 bytes).
+  /// Validasi berkas foto: hanya JPG/JPEG/PNG dan maksimal 2 MB.
   static bool validateImage(Uint8List bytes, {String? fileName, String? mimeType}) {
     const maxBytes = 2 * 1024 * 1024; // 2 MB
     if (bytes.isEmpty || bytes.lengthInBytes > maxBytes) {
@@ -117,7 +192,7 @@ class FotoProfilService {
   static Future<void> showPhotoPickerBottomSheet({
     required BuildContext context,
     required bool hasExistingPhoto,
-    required void Function(Uint8List bytes) onPhotoSelected,
+    required void Function(Uint8List bytes, String fileName) onPhotoSelected,
     VoidCallback? onPhotoRemoved,
   }) async {
     final picker = ImagePicker();
@@ -143,7 +218,7 @@ class FotoProfilService {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Foto maksimal 2MB (JPG/PNG)'),
+                content: Text('Foto maksimal 2MB, format JPG/JPEG/PNG.'),
                 backgroundColor: Color(0xFFD92D20),
                 duration: Duration(seconds: 3),
               ),
@@ -152,7 +227,7 @@ class FotoProfilService {
           return;
         }
 
-        onPhotoSelected(bytes);
+        onPhotoSelected(bytes, picked.name);
       } catch (e) {
         debugPrint('Error saat memilih foto: $e');
         if (context.mounted) {
@@ -185,7 +260,7 @@ class FotoProfilService {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Pilih Foto Profil',
+                      'Foto Profil',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
@@ -199,7 +274,17 @@ class FotoProfilService {
                   ],
                 ),
               ),
-              const Divider(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'Format: JPG, JPEG, atau PNG • Maks. 2 MB',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    color: const Color(0xFF667085),
+                  ),
+                ),
+              ),
+              const Divider(height: 16),
 
               // Pilih dari Galeri
               ListTile(
@@ -220,7 +305,7 @@ class FotoProfilService {
                   ),
                 ),
                 subtitle: Text(
-                  'Format JPG atau PNG (maks. 2MB)',
+                  'JPG, JPEG, atau PNG (maks. 2 MB)',
                   style: GoogleFonts.plusJakartaSans(fontSize: 11, color: const Color(0xFF667085)),
                 ),
                 onTap: () {
@@ -270,7 +355,7 @@ class FotoProfilService {
                     child: const Icon(Icons.delete_outline_rounded, color: Color(0xFFD92D20), size: 20),
                   ),
                   title: Text(
-                    'Hapus Foto',
+                    'Hapus Foto Profil',
                     style: GoogleFonts.plusJakartaSans(
                       fontWeight: FontWeight.w600,
                       fontSize: 14,
