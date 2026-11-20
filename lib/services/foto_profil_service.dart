@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Service untuk mengelola foto profil mahasiswa.
 ///
 /// Foto profil (kolom `foto_profil` di tabel pengguna) TERPISAH dari foto KTM.
-/// File disimpan di server: /var/www/html/inventa/storage/app/public/profil/
+/// File disimpan di storage server.
 ///
 /// Prioritas tampilan:
 ///   1. Bytes lokal (foto baru dipilih dari device, belum di-upload)

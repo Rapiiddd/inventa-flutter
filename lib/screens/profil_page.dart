@@ -135,7 +135,7 @@ class _ProfilPageState extends State<ProfilPage> {
   }
 
   /// Memuat foto profil dari kolom `foto_profil` tabel pengguna.
-  /// File disimpan di server: /var/www/html/inventa/storage/app/public/profil/
+  /// File disimpan di storage server.
   /// Prioritas: cache bytes lokal → URL server (foto_profil dari DB)
   Future<void> _loadFotoProfil() async {
     // 1. Coba dari cache SharedPreferences lokal
@@ -161,7 +161,7 @@ class _ProfilPageState extends State<ProfilPage> {
   }
 
   /// Pilih & upload foto profil (JPG/JPEG/PNG, maks 2 MB).
-  /// Tersimpan di server: /var/www/html/inventa/storage/app/public/profil/
+  /// Tersimpan di storage server.
   /// Data diambil dari kolom `foto_profil` di tabel pengguna.
   Future<void> _pickAndUploadFotoProfil() async {
     await FotoProfilService.showPhotoPickerBottomSheet(
@@ -179,7 +179,7 @@ class _ProfilPageState extends State<ProfilPage> {
         // Simpan ke cache lokal
         await FotoProfilService.instance.save(_userId, bytes);
 
-        // Upload ke server → /var/www/html/inventa/storage/app/public/profil/
+        // Upload ke server
         String? serverMsg;
         try {
           final token = SessionService.instance.accessToken;
@@ -890,61 +890,6 @@ class _ProfilPageState extends State<ProfilPage> {
             ),
             splashRadius: 20,
             tooltip: 'Bantuan',
-          ),
-
-          // Avatar Bulat Biru — foto profil (kolom foto_profil)
-          GestureDetector(
-            onTap: _pickAndUploadFotoProfil,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(0xFF004AA0),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  alignment: Alignment.center,
-                  child: _isUploadingProfil
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : _fotoProfil != null
-                          ? Image.memory(
-                              _fotoProfil!,
-                              width: 34,
-                              height: 34,
-                              fit: BoxFit.cover,
-                            )
-                          : const Icon(
-                              Icons.person_rounded,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                ),
-                // Badge kamera kecil
-                Positioned(
-                  bottom: -1,
-                  right: -1,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF004AA0),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 1),
-                    ),
-                    child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 8),
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),
