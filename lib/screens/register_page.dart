@@ -360,6 +360,8 @@ class _RegisterPageState extends State<RegisterPage> {
           noHp: data.whatsapp,
           password: data.password,
           prodiId: data.prodiId!,
+          ktmBytes: data.ktmBytes,
+          ktmFileName: data.ktmFileName,
         );
       } else if (widget.onSubmit != null) {
         error = await widget.onSubmit!(data);

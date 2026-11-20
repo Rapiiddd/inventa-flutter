@@ -1,6 +1,11 @@
+import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/auth_service.dart';
 import '../services/foto_profil_service.dart';
 import '../services/session_service.dart';
 import 'edit_profil_page.dart';
@@ -14,6 +19,7 @@ class ProfilPage extends StatefulWidget {
     this.onSaveProfil,
     this.onUbahPassword,
     this.onUploadFoto,
+    this.authService,
   });
 
   final Map<String, dynamic>? user;
@@ -21,6 +27,7 @@ class ProfilPage extends StatefulWidget {
   final Future<void> Function(Map<String, dynamic> updatedData)? onSaveProfil;
   final Future<void> Function(String newPassword)? onUbahPassword;
   final void Function(Uint8List bytes)? onUploadFoto;
+  final AuthService? authService;
 
   @override
   State<ProfilPage> createState() => _ProfilPageState();
@@ -29,6 +36,7 @@ class ProfilPage extends StatefulWidget {
 class _ProfilPageState extends State<ProfilPage> {
   late Map<String, dynamic> _userData;
   bool _notifikasiPengembalian = true;
+  Uint8List? _fotoKtmBytes;
 
   String get _userId =>
       _userData['id']?.toString() ??
@@ -42,6 +50,7 @@ class _ProfilPageState extends State<ProfilPage> {
     super.initState();
     _initUserData();
     _loadAcademicFromPrefs();
+    _loadFotoKtm();
     FotoProfilService.instance.load(_userId);
   }
 
@@ -54,6 +63,7 @@ class _ProfilPageState extends State<ProfilPage> {
     final rawProdi = user['program_studi']?.toString() ?? user['prodi']?.toString();
     final rawJurusan = user['jurusan']?.toString();
     final rawSemester = user['semester']?.toString();
+    final rawFotoKtm = user['foto_ktm']?.toString();
 
     _userData = {
       'id': user['id'] ?? user['userId'],
@@ -64,10 +74,60 @@ class _ProfilPageState extends State<ProfilPage> {
       'semester': (rawSemester != null && rawSemester.trim().isNotEmpty && rawSemester.trim() != '-') ? rawSemester.trim() : null,
       'email': (rawEmail != null && rawEmail.trim().isNotEmpty && rawEmail != '-') ? rawEmail.trim() : '-',
       'no_hp': (rawHp != null && rawHp.trim().isNotEmpty && rawHp != '-') ? rawHp.trim() : '-',
+      'foto_ktm': (rawFotoKtm != null && rawFotoKtm.trim().isNotEmpty && rawFotoKtm != '-') ? rawFotoKtm.trim() : null,
       'total_pinjam': user['total_pinjam'] ?? 14,
       'tepat_waktu': user['tepat_waktu'] ?? '100%',
       'bebas_denda': user['bebas_denda'] ?? 'Rp 0',
     };
+  }
+
+  Future<void> _loadFotoKtm() async {
+    final rawFoto = _userData['foto_ktm']?.toString();
+    if (rawFoto != null && rawFoto.isNotEmpty) {
+      try {
+        String cleanBase64 = rawFoto;
+        if (cleanBase64.contains(',')) {
+          cleanBase64 = cleanBase64.split(',').last;
+        }
+        cleanBase64 = cleanBase64.replaceAll(RegExp(r'\s+'), '');
+        final bytes = base64Decode(cleanBase64);
+        if (bytes.isNotEmpty) {
+          if (mounted) {
+            setState(() {
+              _fotoKtmBytes = bytes;
+            });
+          }
+          return;
+        }
+      } catch (_) {}
+    }
+
+    // Cek juga dari SharedPreferences bila tersimpan saat register/sesi sebelumnya
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final keys = [
+        'foto_ktm_$_userId',
+        if (_userData['nim'] != null && _userData['nim'] != '-') 'foto_ktm_${_userData['nim']}',
+        if (_userData['email'] != null && _userData['email'] != '-') 'foto_ktm_${_userData['email']}',
+        'foto_profil_$_userId',
+        if (_userData['nim'] != null && _userData['nim'] != '-') 'foto_profil_${_userData['nim']}',
+        if (_userData['email'] != null && _userData['email'] != '-') 'foto_profil_${_userData['email']}',
+      ];
+      for (final k in keys) {
+        final b64 = prefs.getString(k);
+        if (b64 != null && b64.isNotEmpty) {
+          String clean = b64.contains(',') ? b64.split(',').last : b64;
+          clean = clean.replaceAll(RegExp(r'\s+'), '');
+          final bytes = base64Decode(clean);
+          if (bytes.isNotEmpty && mounted) {
+            setState(() {
+              _fotoKtmBytes = bytes;
+            });
+            break;
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadAcademicFromPrefs() async {
@@ -118,10 +178,84 @@ class _ProfilPageState extends State<ProfilPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) {
-          final currentSavedPhoto = FotoProfilService.instance.fotoNotifier.value;
+          final currentSavedPhoto = _fotoKtmBytes ?? FotoProfilService.instance.fotoNotifier.value;
           final photoToShow = tempPhotoBytes ?? currentSavedPhoto;
           final isPreviewing = tempPhotoBytes != null;
           final hasSavedPhoto = currentSavedPhoto != null;
+
+          Future<void> pickNewPhoto() async {
+            final picker = ImagePicker();
+            try {
+              final picked = await picker.pickImage(
+                source: ImageSource.gallery,
+                maxWidth: 1600,
+                maxHeight: 1600,
+                imageQuality: 88,
+              );
+              if (picked == null) return;
+
+              final bytes = await picked.readAsBytes();
+              final name = picked.name.toLowerCase();
+              final hasValidExt = name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png');
+
+              bool isValidFormat = hasValidExt;
+              if (!isValidFormat && bytes.length >= 4) {
+                final isJpg = bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+                final isPng = bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+                isValidFormat = isJpg || isPng;
+              }
+
+              if (bytes.isEmpty) {
+                if (dialogCtx.mounted) {
+                  ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                    const SnackBar(
+                      content: Text('Foto tidak boleh kosong.'),
+                      backgroundColor: Color(0xFFD92D20),
+                    ),
+                  );
+                }
+                return;
+              }
+
+              if (!isValidFormat) {
+                if (dialogCtx.mounted) {
+                  ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                    const SnackBar(
+                      content: Text('Format harus JPG, JPEG, atau PNG.'),
+                      backgroundColor: Color(0xFFD92D20),
+                    ),
+                  );
+                }
+                return;
+              }
+
+              const maxBytes = 2 * 1024 * 1024; // 2 MB
+              if (bytes.lengthInBytes > maxBytes) {
+                if (dialogCtx.mounted) {
+                  ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                    const SnackBar(
+                      content: Text('Ukuran foto maksimal 2 MB.'),
+                      backgroundColor: Color(0xFFD92D20),
+                    ),
+                  );
+                }
+                return;
+              }
+
+              setDialogState(() {
+                tempPhotoBytes = bytes;
+              });
+            } catch (e) {
+              if (dialogCtx.mounted) {
+                ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                  SnackBar(
+                    content: Text('Gagal memilih gambar: $e'),
+                    backgroundColor: const Color(0xFFD92D20),
+                  ),
+                );
+              }
+            }
+          }
 
           return Dialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -191,35 +325,7 @@ class _ProfilPageState extends State<ProfilPage> {
                           children: [
                             // Avatar Bulat (Ketuk untuk ganti / upload)
                             GestureDetector(
-                              onTap: () {
-                                FotoProfilService.showPhotoPickerBottomSheet(
-                                  context: context,
-                                  hasExistingPhoto: hasSavedPhoto || isPreviewing,
-                                  onPhotoSelected: (bytes) {
-                                    setDialogState(() {
-                                      tempPhotoBytes = bytes;
-                                    });
-                                  },
-                                  onPhotoRemoved: () async {
-                                    if (isPreviewing) {
-                                      setDialogState(() {
-                                        tempPhotoBytes = null;
-                                      });
-                                    } else {
-                                      await FotoProfilService.instance.clear(_userId);
-                                      setDialogState(() {});
-                                      if (dialogCtx.mounted) {
-                                        ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                                          const SnackBar(
-                                            content: Text('Foto profil berhasil dihapus.'),
-                                            duration: Duration(seconds: 2),
-                                          ),
-                                        );
-                                      }
-                                    }
-                                  },
-                                );
-                              },
+                              onTap: pickNewPhoto,
                               child: Stack(
                                 clipBehavior: Clip.none,
                                 children: [
@@ -310,35 +416,7 @@ class _ProfilPageState extends State<ProfilPage> {
                                   const SizedBox(height: 6),
                                   // Tombol kecil "Ubah Foto"
                                   InkWell(
-                                    onTap: () {
-                                      FotoProfilService.showPhotoPickerBottomSheet(
-                                        context: context,
-                                        hasExistingPhoto: hasSavedPhoto || isPreviewing,
-                                        onPhotoSelected: (bytes) {
-                                          setDialogState(() {
-                                            tempPhotoBytes = bytes;
-                                          });
-                                        },
-                                        onPhotoRemoved: () async {
-                                          if (isPreviewing) {
-                                            setDialogState(() {
-                                              tempPhotoBytes = null;
-                                            });
-                                          } else {
-                                            await FotoProfilService.instance.clear(_userId);
-                                            setDialogState(() {});
-                                            if (dialogCtx.mounted) {
-                                              ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text('Foto profil berhasil dihapus.'),
-                                                  duration: Duration(seconds: 2),
-                                                ),
-                                              );
-                                            }
-                                          }
-                                        },
-                                      );
-                                    },
+                                    onTap: pickNewPhoto,
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
@@ -422,16 +500,62 @@ class _ProfilPageState extends State<ProfilPage> {
                             onPressed: () async {
                               final bytesToSave = tempPhotoBytes!;
                               await FotoProfilService.instance.save(_userId, bytesToSave);
+                              // Simpan juga ke SharedPreferences dan state lokal foto_ktm
+                              try {
+                                final prefs = await SharedPreferences.getInstance();
+                                final b64 = base64Encode(bytesToSave);
+                                await prefs.setString('foto_ktm_$_userId', b64);
+                                if (_userData['nim'] != null && _userData['nim'] != '-') {
+                                  await prefs.setString('foto_ktm_${_userData['nim']}', b64);
+                                }
+                                if (_userData['email'] != null && _userData['email'] != '-') {
+                                  await prefs.setString('foto_ktm_${_userData['email']}', b64);
+                                }
+                                await SessionService.instance.updateUserData({'foto_ktm': b64});
+                              } catch (_) {}
+
+                              // ── Upload ke server ──────────────────────────────
+                              String? serverMsg;
+                              try {
+                                final token = SessionService.instance.accessToken;
+                                final svc = widget.authService;
+                                if (svc != null && token != null && token.isNotEmpty) {
+                                  final newNama = await svc.updateFotoKtm(
+                                    ktmBytes: bytesToSave,
+                                    accessToken: token,
+                                  );
+                                  if (newNama != null) {
+                                    // Perbarui nama file di sesi lokal
+                                    await SessionService.instance
+                                        .updateUserData({'foto_ktm': newNama});
+                                  }
+                                } else {
+                                  serverMsg = 'Token tidak ditemukan, foto hanya disimpan lokal.';
+                                }
+                              } catch (e) {
+                                serverMsg = 'Upload ke server gagal: $e';
+                              }
+                              // ─────────────────────────────────────────────────
+
+                              if (mounted) {
+                                setState(() {
+                                  _fotoKtmBytes = bytesToSave;
+                                  _userData['foto_ktm'] = base64Encode(bytesToSave);
+                                });
+                              }
+
                               widget.onUploadFoto?.call(bytesToSave);
                               setDialogState(() {
                                 tempPhotoBytes = null;
                               });
                               if (dialogCtx.mounted) {
                                 ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Foto profil berhasil disimpan.'),
-                                    backgroundColor: Color(0xFF12B76A),
-                                    duration: Duration(seconds: 2),
+                                  SnackBar(
+                                    content: Text(serverMsg ?? 'Foto KTM berhasil disimpan.'),
+                                    backgroundColor: serverMsg != null
+                                        ? const Color(0xFFD92D20)
+                                        : const Color(0xFF12B76A),
+                                    duration: const Duration(seconds: 2),
                                   ),
                                 );
                               }
@@ -730,6 +854,7 @@ class _ProfilPageState extends State<ProfilPage> {
                     child: ValueListenableBuilder<Uint8List?>(
                       valueListenable: FotoProfilService.instance.fotoNotifier,
                       builder: (context, fotoBytes, _) {
+                        final displayFoto = fotoBytes ?? _fotoKtmBytes;
                         return Container(
                           width: 58,
                           height: 58,
@@ -740,9 +865,9 @@ class _ProfilPageState extends State<ProfilPage> {
                           ),
                           clipBehavior: Clip.antiAlias,
                           alignment: Alignment.center,
-                          child: fotoBytes != null
+                          child: displayFoto != null
                               ? Image.memory(
-                                  fotoBytes,
+                                  displayFoto,
                                   width: 58,
                                   height: 58,
                                   fit: BoxFit.cover,
