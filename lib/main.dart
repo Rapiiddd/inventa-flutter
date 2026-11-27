@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'screens/forgot_password.dart';
 import 'screens/katalog_page.dart';
@@ -139,6 +140,11 @@ class _InventaHome extends StatelessWidget {
                   onSubmit: (email) async {
                     try {
                       await _authService.forgotPassword(email: email);
+                      final prefs = await SharedPreferences.getInstance();
+                      await prefs.setString(
+                        'password_updated_at_email_${email.trim().toLowerCase()}',
+                        DateTime.now().toIso8601String(),
+                      );
                       return null;
                     } on AuthException catch (e) {
                       return e.message;
@@ -146,15 +152,7 @@ class _InventaHome extends StatelessWidget {
                   },
                   onCodeSent: (email) {
                     Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Password baru telah dikirim ke $email. Silakan cek email Anda.',
-                          ),
-                        ),
-                      );
+                    showForgotPasswordSuccessDialog(context, email);
                   },
                 ),
               ),

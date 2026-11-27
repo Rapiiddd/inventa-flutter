@@ -637,6 +637,7 @@ class AuthService {
     String? nama,
     String? noHp,
     String? email,
+    int? prodiId,
   }) async {
     final uri = Uri.parse('$_baseUrl/update-profil');
     late final http.Response response;
@@ -645,6 +646,7 @@ class AuthService {
     if (nama != null && nama.trim().isNotEmpty) payload['nama'] = nama.trim();
     if (noHp != null) payload['no_hp'] = noHp.trim();
     if (email != null && email.trim().isNotEmpty) payload['email'] = email.trim();
+    if (prodiId != null) payload['prodi_id'] = prodiId;
 
     try {
       response = await _client
