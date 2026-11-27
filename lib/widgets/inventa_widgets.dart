@@ -27,6 +27,11 @@ bool isPolinesEmail(String value) {
   return isValidEmail(email) && email.endsWith('@polines.ac.id');
 }
 
+bool isMhsPolinesEmail(String value) {
+  final email = value.trim().toLowerCase();
+  return isValidEmail(email) && email.endsWith('@mhs.polines.ac.id');
+}
+
 /// hanafi.vega@polines.ac.id -> h***@polines.ac.id
 String maskEmail(String email) {
   final at = email.indexOf('@');

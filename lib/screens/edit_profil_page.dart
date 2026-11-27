@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/auth_service.dart';
 import '../services/foto_profil_service.dart';
 import '../services/session_service.dart';
 import '../widgets/inventa_widgets.dart';
@@ -197,7 +198,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
       if (widget.onSaveProfil != null) {
         await widget.onSaveProfil!(updated);
       } else {
-        final token = SessionService.instance.token;
+        final token = SessionService.instance.accessToken;
         final baseUrl = AuthService.lastBaseUrl;
         if (token != null && token.isNotEmpty && baseUrl != null && baseUrl.isNotEmpty) {
           final authService = AuthService(baseUrl: baseUrl);
@@ -208,7 +209,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
               noHp: updated['no_hp'],
             );
           } finally {
-            authService.dispose();
+            authService.close();
           }
         }
       }

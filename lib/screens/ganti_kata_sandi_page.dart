@@ -53,7 +53,7 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
       if (widget.onUbahPassword != null) {
         await widget.onUbahPassword!(_newPassController.text);
       } else {
-        final token = SessionService.instance.token;
+        final token = SessionService.instance.accessToken;
         final baseUrl = AuthService.lastBaseUrl;
         if (token == null || token.isEmpty || baseUrl == null || baseUrl.isEmpty) {
           throw const AuthException('Sesi login tidak ditemukan. Silakan login ulang.');
@@ -66,7 +66,7 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
             newPassword: _newPassController.text,
           );
         } finally {
-          authService.dispose();
+          authService.close();
         }
       }
 

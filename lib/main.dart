@@ -134,39 +134,27 @@ class _InventaHome extends StatelessWidget {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) => ForgotPasswordPage(
-                  onBackToLogin: () => Navigator.pop(context),
+                builder: (ctx) => ForgotPasswordPage(
+                  onBackToLogin: () => Navigator.pop(ctx),
                   onSubmit: (email) async {
-                    await Future.delayed(const Duration(milliseconds: 500));
-                    return null;
+                    try {
+                      await _authService.forgotPassword(email: email);
+                      return null;
+                    } on AuthException catch (e) {
+                      return e.message;
+                    }
                   },
                   onCodeSent: (email) {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => OtpPage(
-                          email: email,
-                          onVerify: (code) async {
-                            await Future.delayed(const Duration(milliseconds: 500));
-                            return true;
-                          },
-                          onResend: () async {
-                            await Future.delayed(const Duration(milliseconds: 500));
-                            return null;
-                          },
-                          onVerified: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Verifikasi berhasil! Kata sandi baru telah diproses.',
-                                ),
-                              ),
-                            );
-                            Navigator.popUntil(context, (route) => route.isFirst);
-                          },
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Password baru telah dikirim ke $email. Silakan cek email Anda.',
+                          ),
                         ),
-                      ),
-                    );
+                      );
                   },
                 ),
               ),

@@ -64,6 +64,54 @@ class AuthService {
   final http.Client _client;
   final bool _ownsClient;
 
+  Future<String> forgotPassword({required String email}) async {
+    final uri = Uri.parse('$_baseUrl/forgot-password');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'email': email.trim().toLowerCase()}),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    Map<String, dynamic> data = const {};
+    if (response.body.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          data = decoded;
+        }
+      } catch (_) {}
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final msg = data['message']?.toString().trim();
+      throw AuthException(
+        (msg != null && msg.isNotEmpty)
+            ? msg
+            : 'Gagal mengirim permintaan reset password (${response.statusCode}).',
+      );
+    }
+
+    final msg = data['message']?.toString().trim();
+    return (msg != null && msg.isNotEmpty)
+        ? msg
+        : 'Password baru telah dikirim ke email Anda.';
+  }
+
   Future<AuthSession> login({
     required String email,
     required String password,
