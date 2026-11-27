@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../services/auth_service.dart';
+import '../services/session_service.dart';
 import '../widgets/inventa_widgets.dart';
 import 'forgot_password.dart';
 import 'kata_sandi_berhasil_page.dart';
@@ -51,7 +53,21 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
       if (widget.onUbahPassword != null) {
         await widget.onUbahPassword!(_newPassController.text);
       } else {
-        await Future.delayed(const Duration(milliseconds: 600));
+        final token = SessionService.instance.token;
+        final baseUrl = AuthService.lastBaseUrl;
+        if (token == null || token.isEmpty || baseUrl == null || baseUrl.isEmpty) {
+          throw const AuthException('Sesi login tidak ditemukan. Silakan login ulang.');
+        }
+        final authService = AuthService(baseUrl: baseUrl);
+        try {
+          await authService.updatePassword(
+            accessToken: token,
+            currentPassword: _currentPassController.text,
+            newPassword: _newPassController.text,
+          );
+        } finally {
+          authService.dispose();
+        }
       }
 
       if (!mounted) return;
@@ -61,6 +77,15 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
           builder: (context) => KataSandiBerhasilPage(user: widget.user),
         ),
       );
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: InventaColors.error,
+          ),
+        );
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

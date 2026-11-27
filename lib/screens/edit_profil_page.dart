@@ -197,7 +197,20 @@ class _EditProfilPageState extends State<EditProfilPage> {
       if (widget.onSaveProfil != null) {
         await widget.onSaveProfil!(updated);
       } else {
-        await Future.delayed(const Duration(milliseconds: 500));
+        final token = SessionService.instance.token;
+        final baseUrl = AuthService.lastBaseUrl;
+        if (token != null && token.isNotEmpty && baseUrl != null && baseUrl.isNotEmpty) {
+          final authService = AuthService(baseUrl: baseUrl);
+          try {
+            await authService.updateProfil(
+              accessToken: token,
+              nama: updated['nama'],
+              noHp: updated['no_hp'],
+            );
+          } finally {
+            authService.dispose();
+          }
+        }
       }
 
       if (!mounted) return;
