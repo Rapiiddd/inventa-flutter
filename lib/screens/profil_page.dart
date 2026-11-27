@@ -284,7 +284,6 @@ class _ProfilPageState extends State<ProfilPage> {
           final currentSavedPhoto = _fotoKtmBytes;
           final photoToShow = tempPhotoBytes ?? currentSavedPhoto;
           final isPreviewing = tempPhotoBytes != null;
-          final hasSavedPhoto = currentSavedPhoto != null;
 
           Future<void> pickNewPhoto() async {
             final picker = ImagePicker();
@@ -1447,72 +1446,6 @@ class _ProfilPageState extends State<ProfilPage> {
           ),
         ),
       ],
-    );
-  }
-
-  void _showUploadedFilesDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          'Berkas Peminjaman Aktif',
-          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800, fontSize: 16),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEE4E2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFD92D20), size: 20),
-              ),
-              title: Text(
-                'KTM_${(_userData['nama'] != '-' ? _userData['nama'] : 'Mahasiswa').replaceAll(' ', '_')}.pdf',
-                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              subtitle: Text(
-                '1.4 MB • Terverifikasi',
-                style: GoogleFonts.plusJakartaSans(fontSize: 11, color: const Color(0xFF12B76A)),
-              ),
-            ),
-            const Divider(height: 12),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEE4E2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFD92D20), size: 20),
-              ),
-              title: Text(
-                'Surat_Tugas_UKM_Fotografi.pdf',
-                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              subtitle: Text(
-                '840 KB • Terverifikasi',
-                style: GoogleFonts.plusJakartaSans(fontSize: 11, color: const Color(0xFF12B76A)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              'Tutup',
-              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
