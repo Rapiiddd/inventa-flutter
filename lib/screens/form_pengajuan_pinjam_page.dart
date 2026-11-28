@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 
 import '../services/auth_service.dart';
 import '../services/foto_profil_service.dart';
@@ -113,7 +113,7 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
     }
 
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = EncryptedSharedPreferences();
       final userId = user?['id']?.toString() ?? user?['userId']?.toString();
       final nim = user?['nim']?.toString();
       final email = user?['email']?.toString();
@@ -123,8 +123,13 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
         if (email != null && email.isNotEmpty && email != '-') 'foto_ktm_$email',
       ];
       for (final k in keys) {
-        final b64 = prefs.getString(k);
-        if (b64 != null && b64.isNotEmpty) {
+        String b64 = '';
+        try {
+          b64 = await prefs.getString(k);
+        } catch (_) {
+          b64 = '';
+        }
+        if (b64.isNotEmpty) {
           if (!mounted) return;
           setState(() {
             _fileName = 'KTM_Terdaftar.jpg';
