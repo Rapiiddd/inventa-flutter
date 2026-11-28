@@ -64,6 +64,54 @@ class AuthService {
   final http.Client _client;
   final bool _ownsClient;
 
+  Future<String> forgotPassword({required String email}) async {
+    final uri = Uri.parse('$_baseUrl/forgot-password');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'email': email.trim().toLowerCase()}),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    Map<String, dynamic> data = const {};
+    if (response.body.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          data = decoded;
+        }
+      } catch (_) {}
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final msg = data['message']?.toString().trim();
+      throw AuthException(
+        (msg != null && msg.isNotEmpty)
+            ? msg
+            : 'Gagal mengirim permintaan reset password (${response.statusCode}).',
+      );
+    }
+
+    final msg = data['message']?.toString().trim();
+    return (msg != null && msg.isNotEmpty)
+        ? msg
+        : 'Password baru telah dikirim ke email Anda.';
+  }
+
   Future<AuthSession> login({
     required String email,
     required String password,
@@ -527,6 +575,124 @@ class AuthService {
           ? message
           : 'Gagal memperbarui foto profil (HTTP ${response.statusCode}).',
     );
+  }
+
+  /// Update kata sandi pengguna yang sedang login.
+  Future<void> updatePassword({
+    required String accessToken,
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/update-password');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $accessToken',
+            },
+            body: jsonEncode({
+              'current_password': currentPassword,
+              'new_password': newPassword,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = data['message']?.toString();
+      throw AuthException(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Gagal memperbarui kata sandi (HTTP ${response.statusCode}).',
+      );
+    }
+  }
+
+  /// Update data profil pengguna yang sedang login.
+  Future<Map<String, dynamic>> updateProfil({
+    required String accessToken,
+    String? nama,
+    String? noHp,
+    String? email,
+    int? prodiId,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/update-profil');
+    late final http.Response response;
+
+    final payload = <String, dynamic>{};
+    if (nama != null && nama.trim().isNotEmpty) payload['nama'] = nama.trim();
+    if (noHp != null) payload['no_hp'] = noHp.trim();
+    if (email != null && email.trim().isNotEmpty) payload['email'] = email.trim();
+    if (prodiId != null) payload['prodi_id'] = prodiId;
+
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $accessToken',
+            },
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = data['message']?.toString();
+      throw AuthException(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Gagal memperbarui profil (HTTP ${response.statusCode}).',
+      );
+    }
+
+    if (data['user'] is Map) {
+      return Map<String, dynamic>.from(data['user'] as Map);
+    }
+    return payload;
   }
 }
 

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/auth_service.dart';
+import '../services/session_service.dart';
 import '../widgets/inventa_widgets.dart';
 import 'forgot_password.dart';
 import 'kata_sandi_berhasil_page.dart';
@@ -23,6 +26,7 @@ class GantiKataSandiPage extends StatefulWidget {
 
 class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
   final _formKey = GlobalKey<FormState>();
+  final _confirmFieldKey = GlobalKey<FormFieldState<String>>();
 
   final _currentPassController = TextEditingController();
   final _newPassController = TextEditingController();
@@ -51,8 +55,29 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
       if (widget.onUbahPassword != null) {
         await widget.onUbahPassword!(_newPassController.text);
       } else {
-        await Future.delayed(const Duration(milliseconds: 600));
+        final token = SessionService.instance.accessToken;
+        final baseUrl = AuthService.lastBaseUrl;
+        if (token == null || token.isEmpty || baseUrl == null || baseUrl.isEmpty) {
+          throw const AuthException('Sesi login tidak ditemukan. Silakan login ulang.');
+        }
+        final authService = AuthService(baseUrl: baseUrl);
+        try {
+          await authService.updatePassword(
+            accessToken: token,
+            currentPassword: _currentPassController.text,
+            newPassword: _newPassController.text,
+          );
+        } finally {
+          authService.close();
+        }
       }
+
+      final prefs = await SharedPreferences.getInstance();
+      final userId = widget.user?['id']?.toString() ?? 'default';
+      await prefs.setString(
+        'password_updated_at_$userId',
+        DateTime.now().toIso8601String(),
+      );
 
       if (!mounted) return;
       Navigator.pushReplacement(
@@ -61,6 +86,18 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
           builder: (context) => KataSandiBerhasilPage(user: widget.user),
         ),
       );
+    } on AuthException catch (e) {
+      if (mounted) {
+        final msg = e.message.toLowerCase().contains('tidak sesuai')
+            ? 'Kata sandi lama salah'
+            : e.message;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: InventaColors.error,
+          ),
+        );
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -101,22 +138,6 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
             fontWeight: FontWeight.w700,
           ),
         ),
-        actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 14),
-            width: 34,
-            height: 34,
-            decoration: const BoxDecoration(
-              color: Color(0xFF0D5BB5),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.person_rounded,
-              color: Colors.white,
-              size: 20,
-            ),
-          ),
-        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(
@@ -217,6 +238,7 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
                       ),
                     ),
                     const SizedBox(width: 8),
+                    /*
                     Text(
                       'Polines',
                       style: TextStyle(
@@ -225,6 +247,7 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    */
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -238,7 +261,7 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Pastikan kata sandi baru Anda unik, kuat, dan tidak digunakan untuk akun lain. Kata sandi ini digunakan untuk login INVENTA dan otorisasi pengajuan peminjaman alat UKM.',
+                  'Pastikan membuat kata sandi baru yang kuat dan terdiri dari kombinasi huruf, angka, dan simbol.',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: Colors.white.withValues(alpha: 0.85),
@@ -296,13 +319,31 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
                     context,
                     MaterialPageRoute(
                       builder: (ctx) => ForgotPasswordPage(
-                        onCodeSent: (email) {},
+                        initialEmail: widget.user?['email']?.toString(),
                         onBackToLogin: () => Navigator.pop(ctx),
                         onSubmit: (email) async {
-                          await Future.delayed(
-                            const Duration(milliseconds: 500),
-                          );
-                          return null;
+                          final baseUrl = AuthService.lastBaseUrl;
+                          if (baseUrl == null || baseUrl.isEmpty) {
+                            return 'Alamat API belum tersedia. Silakan login ulang.';
+                          }
+                          final authService = AuthService(baseUrl: baseUrl);
+                          try {
+                            await authService.forgotPassword(email: email);
+                            final prefs = await SharedPreferences.getInstance();
+                            final userId =
+                                widget.user?['id']?.toString() ?? 'default';
+                            await prefs.setString(
+                              'password_updated_at_$userId',
+                              DateTime.now().toIso8601String(),
+                            );
+                            return null;
+                          } on AuthException catch (e) {
+                            return e.message;
+                          }
+                        },
+                        onCodeSent: (email) {
+                          Navigator.pop(ctx);
+                          showForgotPasswordSuccessDialog(context, email);
                         },
                       ),
                     ),
@@ -370,6 +411,11 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
             controller: _newPassController,
             obscureText: !_newPassVisible,
             style: const TextStyle(fontSize: 13),
+            onChanged: (_) {
+              if (_confirmPassController.text.isNotEmpty) {
+                _confirmFieldKey.currentState?.validate();
+              }
+            },
             decoration: _inputDecoration(
               hintText: 'Masukkan kata sandi baru',
               prefixIcon: Icons.vpn_key_outlined,
@@ -421,9 +467,11 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
           ),
           const SizedBox(height: 6),
           TextFormField(
+            key: _confirmFieldKey,
             controller: _confirmPassController,
             obscureText: !_confirmPassVisible,
             style: const TextStyle(fontSize: 13),
+            onChanged: (_) => _confirmFieldKey.currentState?.validate(),
             decoration: _inputDecoration(
               hintText: 'Ulangi kata sandi baru',
               prefixIcon: Icons.shield_outlined,
@@ -446,7 +494,7 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
                 return 'Konfirmasi kata sandi baru wajib diisi.';
               }
               if (text != _newPassController.text) {
-                return 'Konfirmasi kata sandi tidak cocok dengan kata sandi baru.';
+                return 'tidak sama dengan kata sandi baru.';
               }
               return null;
             },
@@ -472,7 +520,7 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFD6E4FF)),
+        borderSide: const BorderSide(color: Color.fromARGB(255, 136, 160, 207)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
