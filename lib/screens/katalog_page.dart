@@ -1498,9 +1498,9 @@ class _KatalogPageState extends State<KatalogPage> {
         surfaceTintColor: Colors.transparent,
         indicatorColor: const Color(0xFFD6E3FF),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        onDestinationSelected: (index) {
+        onDestinationSelected: (index) async {
           if (index == 3) {
-            Navigator.push(
+            final selectedTab = await Navigator.push<int>(
               context,
               MaterialPageRoute(
                 builder: (context) => ProfilPage(
@@ -1510,6 +1510,9 @@ class _KatalogPageState extends State<KatalogPage> {
                 ),
               ),
             );
+            if (selectedTab != null && selectedTab != 3 && mounted) {
+              setState(() => _currentTabIndex = selectedTab);
+            }
           } else {
             setState(() => _currentTabIndex = index);
           }

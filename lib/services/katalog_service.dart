@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -226,6 +227,130 @@ class KatalogService {
     return int.tryParse(rawId?.toString() ?? '') ?? 0;
   }
 
+  /// Mengajukan pengembalian alat yang sedang dipinjam ke backend.
+  /// POST '$_baseUrl/peminjaman/{peminjamanId}/pengembalian'
+  /// Wajib menyertakan foto bukti dan koordinat GPS (latitude, longitude).
+  Future<Map<String, dynamic>> ajukanPengembalian({
+    required int peminjamanId,
+    required String kondisi,
+    required double latitude,
+    required double longitude,
+    String catatan = '',
+    Uint8List? fotoBuktiBytes,
+    String? fotoBuktiFileName,
+  }) async {
+    if (peminjamanId <= 0) {
+      throw const AuthException('ID peminjaman tidak valid.');
+    }
+
+    final uri = Uri.parse('$_baseUrl/peminjaman/$peminjamanId/pengembalian');
+    late final http.Response response;
+    final trimmedCatatan = catatan.trim();
+
+    try {
+      if (fotoBuktiBytes != null && fotoBuktiBytes.isNotEmpty) {
+        final request = http.MultipartRequest('POST', uri);
+        final token = SessionService.instance.accessToken;
+        request.headers['Accept'] = 'application/json';
+        if (token != null && token.isNotEmpty) {
+          request.headers['Authorization'] = 'Bearer $token';
+        }
+        request.fields['kondisi'] = kondisi;
+        request.fields['latitude'] = latitude.toString();
+        request.fields['longitude'] = longitude.toString();
+        if (trimmedCatatan.isNotEmpty) {
+          request.fields['catatan'] = trimmedCatatan;
+        }
+        final fileName =
+            (fotoBuktiFileName != null && fotoBuktiFileName.trim().isNotEmpty)
+                ? fotoBuktiFileName.trim()
+                : 'bukti_pengembalian.jpg';
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'foto_bukti',
+            fotoBuktiBytes,
+            filename: fileName,
+          ),
+        );
+
+        final streamed =
+            await _client.send(request).timeout(const Duration(seconds: 20));
+        response = await http.Response.fromStream(streamed);
+      } else {
+        response = await _client
+            .post(
+              uri,
+              headers: _buildHeaders(),
+              body: jsonEncode({
+                'kondisi': kondisi,
+                'latitude': latitude,
+                'longitude': longitude,
+                if (trimmedCatatan.isNotEmpty) 'catatan': trimmedCatatan,
+              }),
+            )
+            .timeout(const Duration(seconds: 15));
+      }
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    if (response.statusCode == 401) {
+      await SessionService.instance.clear();
+      throw const AuthException('Sesi telah berakhir. Silakan login kembali.');
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode == 422) {
+      final rawErrors = data['errors'];
+      if (rawErrors is Map) {
+        final messages = <String>[];
+        for (final entry in rawErrors.entries) {
+          if (entry.value is List) {
+            messages.addAll((entry.value as List).map((e) => e.toString()));
+          } else if (entry.value != null) {
+            messages.add(entry.value.toString());
+          }
+        }
+        if (messages.isNotEmpty) {
+          throw AuthException(messages.join('\n'));
+        }
+      }
+      throw AuthException(
+        data['message']?.toString() ?? 'Data pengajuan pengembalian tidak valid.',
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = data['message']?.toString();
+      throw AuthException(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Gagal mengajukan pengembalian (HTTP ${response.statusCode}).',
+      );
+    }
+
+    final item = data['data'];
+    if (item is Map) {
+      return Map<String, dynamic>.from(item);
+    }
+    return data;
+  }
+
   /// Mengambil daftar riwayat peminjaman pengguna.
   /// GET '$_baseUrl/peminjaman' -> data['data']
   /// (field: id, status, jumlah, tanggal_pinjam, tanggal_kembali, keperluan, created_at, nama_alat, ukm)
@@ -294,5 +419,54 @@ class KatalogService {
     }
 
     return <Map<String, dynamic>>[];
+  }
+
+  /// Membatalkan pengajuan peminjaman yang masih berstatus menunggu persetujuan.
+  /// POST '$_baseUrl/peminjaman/{peminjamanId}/batal'
+  Future<void> batalkanPeminjaman(int peminjamanId) async {
+    if (peminjamanId <= 0) {
+      throw const AuthException('ID peminjaman tidak valid.');
+    }
+
+    final uri = Uri.parse('$_baseUrl/peminjaman/$peminjamanId/batal');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(uri, headers: _buildHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    if (response.statusCode == 401) {
+      await SessionService.instance.clear();
+      throw const AuthException('Sesi telah berakhir. Silakan login kembali.');
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = data['message']?.toString();
+      throw AuthException(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Gagal membatalkan peminjaman (HTTP ${response.statusCode}).',
+      );
+    }
   }
 }

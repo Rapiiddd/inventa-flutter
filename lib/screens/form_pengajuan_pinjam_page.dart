@@ -1,7 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/auth_service.dart';
+import '../services/foto_profil_service.dart';
 import '../services/katalog_service.dart';
 import '../services/session_service.dart';
 import '../widgets/inventa_widgets.dart';
@@ -59,9 +64,14 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
 
   String? _fileName;
   String? _fileSize;
-  bool _hasSpj = false;
-  final String _spjName = 'SPJ_Kegiatan_Delegasi.pdf';
-  final String _spjSize = '1.8 MB';
+  Uint8List? _ktmBytes;
+  bool _ktmFromAccount = false;
+
+  String? _spjName;
+  String? _spjSize;
+
+  bool get _hasSpj => _spjName != null;
+  bool get _hasKtm => _fileName != null || _ktmBytes != null;
 
   late final TapGestureRecognizer _sopTapRecognizer;
 
@@ -85,6 +95,46 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
     _returnTime = const TimeOfDay(hour: 16, minute: 0);
 
     _sopTapRecognizer = TapGestureRecognizer()..onTap = _showSopDialog;
+    _loadKtmFromAccount();
+  }
+
+  Future<void> _loadKtmFromAccount() async {
+    final user = SessionService.instance.currentUser;
+    final rawFotoKtm = user?['foto_ktm']?.toString().trim();
+
+    if (rawFotoKtm != null && rawFotoKtm.isNotEmpty && rawFotoKtm != '-') {
+      if (!mounted) return;
+      setState(() {
+        _fileName = rawFotoKtm.length > 40 ? 'KTM_Terdaftar.jpg' : rawFotoKtm;
+        _fileSize = 'Terdaftar di Akun';
+        _ktmFromAccount = true;
+      });
+      return;
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final userId = user?['id']?.toString() ?? user?['userId']?.toString();
+      final nim = user?['nim']?.toString();
+      final email = user?['email']?.toString();
+      final keys = [
+        if (userId != null && userId.isNotEmpty) 'foto_ktm_$userId',
+        if (nim != null && nim.isNotEmpty && nim != '-') 'foto_ktm_$nim',
+        if (email != null && email.isNotEmpty && email != '-') 'foto_ktm_$email',
+      ];
+      for (final k in keys) {
+        final b64 = prefs.getString(k);
+        if (b64 != null && b64.isNotEmpty) {
+          if (!mounted) return;
+          setState(() {
+            _fileName = 'KTM_Terdaftar.jpg';
+            _fileSize = 'Terdaftar di Akun';
+            _ktmFromAccount = true;
+          });
+          return;
+        }
+      }
+    } catch (_) {}
   }
 
   void _onFieldChanged() {
@@ -177,7 +227,7 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
   }
 
   bool get _isFormReady =>
-      _isAlasanValid && _isJadwalValid && _agreedToTerms;
+      _isAlasanValid && _isJadwalValid && _hasKtm && _agreedToTerms;
 
   Future<void> _pickPickupDateTime() async {
     final now = DateTime.now();
@@ -347,51 +397,123 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
     );
   }
 
-  void _pickKtmFile() {
-    final user = SessionService.instance.currentUser;
-    final rawName = user?['nama']?.toString() ?? 'Mahasiswa';
-    final safeName = rawName.replaceAll(RegExp(r'\s+'), '_');
-    setState(() {
-      _fileName = 'KTM_$safeName.pdf';
-      _fileSize = '1.4 MB';
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Berkas berhasil dipilih: $_fileName'),
-        backgroundColor: InventaColors.success,
-        duration: const Duration(seconds: 2),
-      ),
-    );
+  String _formatBytes(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024).ceil()} KB';
+  }
+
+  Future<void> _pickKtmFile() async {
+    final picker = ImagePicker();
+    try {
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 88,
+      );
+      if (picked == null) return;
+
+      final bytes = await picked.readAsBytes();
+      final valid = FotoProfilService.validateImage(
+        bytes,
+        fileName: picked.name,
+        mimeType: picked.mimeType,
+      );
+      if (!valid) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Foto KTM maksimal 2MB, format JPG/JPEG/PNG.'),
+            backgroundColor: InventaColors.error,
+          ),
+        );
+        return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _ktmBytes = bytes;
+        _fileName = picked.name;
+        _fileSize = _formatBytes(bytes.lengthInBytes);
+        _ktmFromAccount = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memilih berkas KTM: $e'),
+          backgroundColor: InventaColors.error,
+        ),
+      );
+    }
   }
 
   void _removeKtmFile() {
     setState(() {
       _fileName = null;
       _fileSize = null;
+      _ktmBytes = null;
+      _ktmFromAccount = false;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Berkas berhasil dihapus.'),
+        content: Text('Berkas KTM dihapus.'),
         duration: Duration(seconds: 2),
       ),
     );
   }
 
-  void _toggleSpjFile() {
-    setState(() {
-      _hasSpj = !_hasSpj;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          _hasSpj
-              ? 'Berkas pendukung SPJ ditambahkan: $_spjName'
-              : 'Berkas pendukung SPJ dihapus.',
+  Future<void> _pickSpjFile() async {
+    final picker = ImagePicker();
+    try {
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 88,
+      );
+      if (picked == null) return;
+
+      final bytes = await picked.readAsBytes();
+      final valid = FotoProfilService.validateImage(
+        bytes,
+        fileName: picked.name,
+        mimeType: picked.mimeType,
+      );
+      if (!valid) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Berkas surat pengantar maksimal 2MB (JPG/JPEG/PNG).'),
+            backgroundColor: InventaColors.error,
+          ),
+        );
+        return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _spjName = picked.name;
+        _spjSize = _formatBytes(bytes.lengthInBytes);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memilih surat pengantar: $e'),
+          backgroundColor: InventaColors.error,
         ),
-        backgroundColor: const Color(0xFF07549F),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+      );
+    }
+  }
+
+  void _removeSpjFile() {
+    setState(() {
+      _spjName = null;
+      _spjSize = null;
+    });
   }
 
   Future<void> _submitPengajuan() async {
@@ -1284,13 +1406,21 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
           ),
           const SizedBox(height: 14),
 
-          // Berkas KTM / Surat Pengantar (Opsional)
-          const Text(
-            'Surat Pengantar / KTM (Opsional)',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF475569),
+          // Berkas KTM (Wajib - otomatis dari registrasi/akun jika sudah ada)
+          RichText(
+            text: const TextSpan(
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF475569),
+              ),
+              children: [
+                TextSpan(text: 'Kartu Tanda Mahasiswa (KTM) '),
+                TextSpan(
+                  text: '*',
+                  style: TextStyle(color: InventaColors.error),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 6),
@@ -1311,13 +1441,13 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
-                      Icons.upload_file_rounded,
+                      Icons.badge_outlined,
                       size: 18,
                       color: Color(0xFF15558E),
                     ),
                     SizedBox(width: 8),
                     Text(
-                      'Pilih Berkas KTM / Surat Pengantar',
+                      'Pilih Foto KTM (Wajib)',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -1338,23 +1468,20 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
               ),
               child: Row(
                 children: [
-                  // Ikon PDF Merah
                   Container(
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFDE8E8),
+                      color: const Color(0xFFD1FADF),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Icon(
-                      Icons.picture_as_pdf_outlined,
-                      color: Color(0xFFDC2626),
+                      Icons.badge_rounded,
+                      color: Color(0xFF08745A),
                       size: 20,
                     ),
                   ),
                   const SizedBox(width: 10),
-
-                  // Nama File & Status
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1379,16 +1506,10 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                             ),
                             const SizedBox(width: 3),
                             Text(
-                              '${_fileSize ?? '1.4 MB'} • ',
+                              _ktmFromAccount
+                                  ? 'Terverifikasi dari Akun'
+                                  : '${_fileSize ?? '-'} • Terpilih',
                               style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF08745A),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const Text(
-                              'Terunggah',
-                              style: TextStyle(
                                 fontSize: 11,
                                 color: Color(0xFF08745A),
                                 fontWeight: FontWeight.w700,
@@ -1399,23 +1520,40 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                       ],
                     ),
                   ),
-
-                  // Ikon Hapus Berkas
-                  IconButton(
-                    tooltip: 'Hapus berkas',
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: Color(0xFF64748B),
+                  if (!_ktmFromAccount)
+                    IconButton(
+                      tooltip: 'Hapus berkas KTM',
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: Color(0xFF64748B),
+                      ),
+                      onPressed: _removeKtmFile,
+                    )
+                  else
+                    TextButton(
+                      onPressed: _pickKtmFile,
+                      child: const Text(
+                        'Ganti',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                      ),
                     ),
-                    onPressed: _removeKtmFile,
-                  ),
                 ],
               ),
             ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
-          // Berkas SPJ Opsional (Jika Ditambahkan)
+          // Surat Pengantar / SPJ (Opsional)
+          const Text(
+            'Surat Pengantar / SPJ (Opsional)',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF475569),
+            ),
+          ),
+          const SizedBox(height: 6),
+
           if (_hasSpj) ...[
             Container(
               padding: const EdgeInsets.all(10),
@@ -1431,12 +1569,12 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFDE8E8),
+                      color: const Color(0xFFE0EAFF),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Icon(
-                      Icons.picture_as_pdf_outlined,
-                      color: Color(0xFFDC2626),
+                      Icons.image_outlined,
+                      color: Color(0xFF155EEF),
                       size: 20,
                     ),
                   ),
@@ -1446,7 +1584,7 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _spjName,
+                          _spjName!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -1465,16 +1603,8 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                             ),
                             const SizedBox(width: 3),
                             Text(
-                              '$_spjSize • ',
+                              '${_spjSize ?? '-'} • Terpilih',
                               style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF08745A),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const Text(
-                              'Terunggah',
-                              style: TextStyle(
                                 fontSize: 11,
                                 color: Color(0xFF08745A),
                                 fontWeight: FontWeight.w700,
@@ -1486,22 +1616,22 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Hapus berkas SPJ',
+                    tooltip: 'Hapus surat pengantar',
                     icon: const Icon(
                       Icons.close_rounded,
                       size: 18,
                       color: Color(0xFF64748B),
                     ),
-                    onPressed: _toggleSpjFile,
+                    onPressed: _removeSpjFile,
                   ),
                 ],
               ),
             ),
           ],
 
-          // Tombol Tambah Berkas Pendukung (SPJ)
+          // Tombol Pilih Surat Pengantar / SPJ (Opsional)
           InkWell(
-            onTap: _toggleSpjFile,
+            onTap: _pickSpjFile,
             borderRadius: BorderRadius.circular(10),
             child: Container(
               width: double.infinity,
@@ -1516,7 +1646,7 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                 children: [
                   Icon(
                     _hasSpj
-                        ? Icons.check_circle_rounded
+                        ? Icons.edit_outlined
                         : Icons.add_circle_outline_rounded,
                     size: 16,
                     color: const Color(0xFF15558E),
@@ -1524,8 +1654,8 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                   const SizedBox(width: 6),
                   Text(
                     _hasSpj
-                        ? 'Berkas SPJ Telah Ditambahkan'
-                        : 'Tambah Berkas Pendukung (SPJ)',
+                        ? 'Ganti Surat Pengantar / SPJ'
+                        : 'Pilih Surat Pengantar / SPJ (Opsional)',
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,

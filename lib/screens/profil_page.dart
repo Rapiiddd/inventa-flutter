@@ -10,7 +10,6 @@ import '../services/katalog_service.dart';
 import '../services/session_service.dart';
 import 'edit_profil_page.dart';
 import 'ganti_kata_sandi_page.dart';
-import 'riwayat_page.dart';
 
 class ProfilPage extends StatefulWidget {
   const ProfilPage({
@@ -644,7 +643,7 @@ class _ProfilPageState extends State<ProfilPage> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            'STATUS: MAHASISWA AKTIF T.A. 2026/2027',
+                            'STATUS: MAHASISWA AKTIF',
                             style: GoogleFonts.plusJakartaSans(
                               color: Colors.white,
                               fontSize: 10.5,
@@ -1684,25 +1683,11 @@ class _ProfilPageState extends State<ProfilPage> {
         indicatorColor: const Color(0xFFE8F1FC),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (index) {
-          if (index == 0) {
-            Navigator.pop(context);
-          } else if (index == 1) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const RiwayatPage(),
-              ),
-            );
-          } else if (index == 3) {
+          if (index == 3) {
             // Sudah di profil
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Halaman Notifikasi segera hadir.'),
-                duration: Duration(seconds: 1),
-              ),
-            );
+            return;
           }
+          Navigator.pop(context, index);
         },
         destinations: const [
           NavigationDestination(

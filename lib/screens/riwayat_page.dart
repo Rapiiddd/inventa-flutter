@@ -2,14 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/katalog_service.dart';
+import 'detail_peminjaman_page.dart';
+import 'pengembalian_page.dart';
 
 /// Status kategori peminjaman untuk pemetaan badge dan filter
 enum RiwayatStatusCategory {
   menungguPersetujuan,
   disetujuiSiapDiambil,
   sedangDipinjam,
+  menungguPengembalian,
   sudahDikembalikan,
   ditolak,
+  dibatalkan,
   terlambat,
   lainnya,
 }
@@ -169,6 +173,17 @@ class _RiwayatPageState extends State<RiwayatPage> {
       );
     }
 
+    // 3b. menunggu_pengembalian / pengembalian -> label "Menunggu Verifikasi Kembali" (oranye)
+    if (norm == 'menunggupengembalian' || norm == 'pengembalian') {
+      return const StatusInfo(
+        label: 'Menunggu Verifikasi Kembali',
+        bgColor: Color(0xFFFEF0C7),
+        textColor: Color(0xFFB54708),
+        dotColor: Color(0xFFF79009),
+        category: RiwayatStatusCategory.menungguPengembalian,
+      );
+    }
+
     // 4. sudah_dikembalikan / dikembalikan / selesai -> label "Sudah Dikembalikan" (abu-abu)
     if (norm == 'sudahdikembalikan' ||
         norm == 'dikembalikan' ||
@@ -191,6 +206,17 @@ class _RiwayatPageState extends State<RiwayatPage> {
         textColor: Color(0xFFB42318),
         dotColor: Color(0xFFF04438),
         category: RiwayatStatusCategory.ditolak,
+      );
+    }
+
+    // 5b. dibatalkan / cancelled / batal -> label "Dibatalkan" (abu-abu)
+    if (norm == 'dibatalkan' || norm == 'cancelled' || norm == 'canceled' || norm == 'batal') {
+      return const StatusInfo(
+        label: 'Dibatalkan',
+        bgColor: Color(0xFFF1F5F9),
+        textColor: Color(0xFF475569),
+        dotColor: Color(0xFF94A3B8),
+        category: RiwayatStatusCategory.dibatalkan,
       );
     }
 
@@ -238,12 +264,14 @@ class _RiwayatPageState extends State<RiwayatPage> {
       return cat == RiwayatStatusCategory.menungguPersetujuan ||
           cat == RiwayatStatusCategory.disetujuiSiapDiambil ||
           cat == RiwayatStatusCategory.sedangDipinjam ||
+          cat == RiwayatStatusCategory.menungguPengembalian ||
           cat == RiwayatStatusCategory.terlambat;
     }
 
     if (filter == 'Selesai') {
       return cat == RiwayatStatusCategory.sudahDikembalikan ||
-          cat == RiwayatStatusCategory.ditolak;
+          cat == RiwayatStatusCategory.ditolak ||
+          cat == RiwayatStatusCategory.dibatalkan;
     }
 
     if (filter == 'Menunggu' || filter == 'Menunggu Persetujuan') {
@@ -361,7 +389,12 @@ class _RiwayatPageState extends State<RiwayatPage> {
     final tglPinjam = _formatSimpleDate(rawTglPinjam);
     final tglKembali = _formatSimpleDate(rawTglKembali);
     final keperluan = (item['keperluan'] ?? '').toString();
+    final catatanAdmin = (item['catatan_admin'] ?? '').toString().trim();
     final createdAt = (item['created_at'] ?? '').toString();
+    final statusCategory = _resolveStatusInfo(status).category;
+    final showRejectedNotice = catatanAdmin.isNotEmpty &&
+        (statusCategory == RiwayatStatusCategory.sedangDipinjam ||
+            statusCategory == RiwayatStatusCategory.terlambat);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -534,6 +567,29 @@ class _RiwayatPageState extends State<RiwayatPage> {
             ),
           ),
 
+          if (showRejectedNotice) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEE4E2),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Text(
+                'Bukti pengembalian ditolak: $catatanAdmin',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFB42318),
+                ),
+              ),
+            ),
+          ],
+
           if (createdAt.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
@@ -544,6 +600,85 @@ class _RiwayatPageState extends State<RiwayatPage> {
               ),
             ),
           ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final statusInfo = _resolveStatusInfo(status);
+                    final result = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => DetailPeminjamanPage(
+                          peminjaman: item,
+                          statusInfo: statusInfo,
+                          katalogService: _katalogService,
+                        ),
+                      ),
+                    );
+                    if (result == true) {
+                      _fetchRiwayat();
+                    }
+                  },
+                  icon: const Icon(Icons.visibility_outlined, size: 16),
+                  label: const Text('Detail Peminjaman'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF004D99),
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              if (_resolveStatusInfo(status).category ==
+                      RiwayatStatusCategory.sedangDipinjam ||
+                  _resolveStatusInfo(status).category ==
+                      RiwayatStatusCategory.terlambat) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      final result = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => PengembalianPage(
+                            peminjaman: item,
+                            katalogService: _katalogService,
+                          ),
+                        ),
+                      );
+                      if (result == true) {
+                        _fetchRiwayat();
+                      }
+                    },
+                    icon:
+                        const Icon(Icons.assignment_return_outlined, size: 16),
+                    label: const Text('Ajukan Pengembalian'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF004D99),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
@@ -643,6 +778,115 @@ class _RiwayatPageState extends State<RiwayatPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSummaryStats() {
+    int aktifCount = 0;
+    int selesaiCount = 0;
+    int terlambatCount = 0;
+
+    for (final item in _riwayatList) {
+      final cat = _resolveStatusInfo(item['status']?.toString()).category;
+      if (cat == RiwayatStatusCategory.terlambat) {
+        terlambatCount++;
+      } else if (cat == RiwayatStatusCategory.sudahDikembalikan ||
+          cat == RiwayatStatusCategory.ditolak ||
+          cat == RiwayatStatusCategory.dibatalkan) {
+        selesaiCount++;
+      } else if (cat == RiwayatStatusCategory.menungguPersetujuan ||
+          cat == RiwayatStatusCategory.disetujuiSiapDiambil ||
+          cat == RiwayatStatusCategory.sedangDipinjam ||
+          cat == RiwayatStatusCategory.menungguPengembalian) {
+        aktifCount++;
+      }
+    }
+
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildStatCard(
+              label: 'PEMINJAMAN AKTIF',
+              count: aktifCount,
+              labelColor: const Color(0xFFE58A00),
+              valueColor: const Color(0xFFE58A00),
+              onTap: () => setState(() => _selectedFilter = 'Aktif'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _buildStatCard(
+              label: 'SELESAI',
+              count: selesaiCount,
+              labelColor: const Color(0xFF08745A),
+              valueColor: const Color(0xFF08745A),
+              onTap: () => setState(() => _selectedFilter = 'Selesai'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _buildStatCard(
+              label: 'TERLAMBAT',
+              count: terlambatCount,
+              labelColor: const Color(0xFFD92D20),
+              valueColor: const Color(0xFF111C2D),
+              onTap: () => setState(() => _selectedFilter = 'Terlambat'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatCard({
+    required String label,
+    required int count,
+    required Color labelColor,
+    required Color valueColor,
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFF),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE8EEF8)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: labelColor,
+                letterSpacing: 0.3,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: valueColor,
+                height: 1.1,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -785,6 +1029,7 @@ class _RiwayatPageState extends State<RiwayatPage> {
 
     return Column(
       children: [
+        _buildSummaryStats(),
         _buildFilterChips(),
         const Divider(height: 1, thickness: 1, color: Color(0xFFEDF2F7)),
         Expanded(
