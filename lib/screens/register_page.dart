@@ -3,7 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 
 import '../services/auth_service.dart';
 import '../services/foto_profil_service.dart';
@@ -369,7 +369,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
       if (error == null) {
         try {
-          final prefs = await SharedPreferences.getInstance();
+          final prefs = EncryptedSharedPreferences();
           await prefs.setString('prodi_${data.email}', data.studyProgram);
           await prefs.setString('prodi_${data.nim}', data.studyProgram);
           await prefs.setString('jurusan_${data.email}', data.studyProgram);
@@ -379,7 +379,7 @@ class _RegisterPageState extends State<RegisterPage> {
             await FotoProfilService.instance.save(data.nim, _ktmBytes!);
           }
         } catch (e) {
-          debugPrint('Gagal menyimpan prodi/KTM ke SharedPreferences: $e');
+          debugPrint('Gagal menyimpan prodi/KTM ke EncryptedSharedPreferences: $e');
         }
       }
     } on AuthException catch (e) {
@@ -402,6 +402,7 @@ class _RegisterPageState extends State<RegisterPage> {
     final selected = await showModalBottomSheet<ProdiItem>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => _ProdiPickerModal(
         prodiList: _prodiList,
@@ -1184,188 +1185,200 @@ class _ProdiPickerModalState extends State<_ProdiPickerModal> {
       return p.nama.toLowerCase().contains(_keyword);
     }).toList();
 
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.75,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        children: [
-          // Drag handle
-          const SizedBox(height: 12),
-          Container(
-            width: 44,
-            height: 4,
-            decoration: BoxDecoration(
-              color: const Color(0xFFD9DDE5),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 14),
+    final mq = MediaQuery.of(context);
 
-          // Header
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
+    return Padding(
+      padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
+      child: Material(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        child: SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: mq.size.height * 0.85,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const Expanded(
-                  child: Text(
-                    'Pilih Program Studi',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: InventaColors.textDark,
+                // Drag handle
+                const SizedBox(height: 12),
+                Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD9DDE5),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Header
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Pilih Program Studi',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: InventaColors.textDark,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 22),
+                        color: InventaColors.icon,
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Search Field
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: TextField(
+                    controller: _searchC,
+                    autofocus: false,
+                    decoration: inventaInputDecoration(
+                      hintText: 'Cari program studi...',
+                      prefixIcon: Icons.search_rounded,
+                      suffixIcon: _keyword.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear_rounded, size: 20),
+                              color: InventaColors.icon,
+                              onPressed: () => _searchC.clear(),
+                            )
+                          : null,
                     ),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 22),
-                  color: InventaColors.icon,
-                  onPressed: () => Navigator.pop(context),
+                const SizedBox(height: 12),
+                const Divider(height: 1, color: InventaColors.border),
+
+                // Content List
+                Flexible(
+                  child: Builder(
+                    builder: (context) {
+                      if (widget.isLoading) {
+                        return const Center(
+                          child: CircularProgressIndicator(),
+                        );
+                      }
+
+                      if (widget.errorMessage != null && widget.prodiList.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24.0),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  size: 40,
+                                  color: InventaColors.error,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  widget.errorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: InventaColors.textBody,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                OutlinedButton.icon(
+                                  onPressed: widget.onRetry,
+                                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                                  label: const Text('Coba Lagi'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+                      if (filtered.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24.0),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.search_off_rounded,
+                                  size: 44,
+                                  color: InventaColors.icon,
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  _keyword.isEmpty
+                                      ? 'Belum ada data program studi.'
+                                      : 'Tidak ada prodi yang cocok dengan "$_keyword".',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: InventaColors.textMuted,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+                      return ListView.separated(
+                        padding: EdgeInsets.only(bottom: mq.padding.bottom + 8),
+                        itemCount: filtered.length,
+                        separatorBuilder: (context, index) => const Divider(
+                          height: 1,
+                          indent: 20,
+                          endIndent: 20,
+                          color: InventaColors.border,
+                        ),
+                        itemBuilder: (context, index) {
+                          final item = filtered[index];
+                          final isSelected = widget.selectedProdi?.id == item.id;
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 4,
+                            ),
+                            title: Text(
+                              item.nama,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: isSelected
+                                    ? InventaColors.primary
+                                    : InventaColors.textDark,
+                              ),
+                            ),
+                            trailing: isSelected
+                                ? const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: InventaColors.primary,
+                                    size: 22,
+                                  )
+                                : null,
+                            onTap: () => Navigator.pop(context, item),
+                          );
+                        },
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
-
-          // Search Field
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: TextField(
-              controller: _searchC,
-              autofocus: false,
-              decoration: inventaInputDecoration(
-                hintText: 'Cari program studi...',
-                prefixIcon: Icons.search_rounded,
-                suffixIcon: _keyword.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear_rounded, size: 20),
-                        color: InventaColors.icon,
-                        onPressed: () => _searchC.clear(),
-                      )
-                    : null,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Divider(height: 1, color: InventaColors.border),
-
-          // Content List
-          Expanded(
-            child: Builder(
-              builder: (context) {
-                if (widget.isLoading) {
-                  return const Center(
-                    child: CircularProgressIndicator(),
-                  );
-                }
-
-                if (widget.errorMessage != null && widget.prodiList.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24.0),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.error_outline_rounded,
-                            size: 40,
-                            color: InventaColors.error,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            widget.errorMessage!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: InventaColors.textBody,
-                              fontSize: 14,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          OutlinedButton.icon(
-                            onPressed: widget.onRetry,
-                            icon: const Icon(Icons.refresh_rounded, size: 18),
-                            label: const Text('Coba Lagi'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                if (filtered.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24.0),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.search_off_rounded,
-                            size: 44,
-                            color: InventaColors.icon,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            _keyword.isEmpty
-                                ? 'Belum ada data program studi.'
-                                : 'Tidak ada prodi yang cocok dengan "$_keyword".',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: InventaColors.textMuted,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return ListView.separated(
-                  itemCount: filtered.length,
-                  separatorBuilder: (context, index) => const Divider(
-                    height: 1,
-                    indent: 20,
-                    endIndent: 20,
-                    color: InventaColors.border,
-                  ),
-                  itemBuilder: (context, index) {
-                    final item = filtered[index];
-                    final isSelected = widget.selectedProdi?.id == item.id;
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 4,
-                      ),
-                      title: Text(
-                        item.nama,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: isSelected
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: isSelected
-                              ? InventaColors.primary
-                              : InventaColors.textDark,
-                        ),
-                      ),
-                      trailing: isSelected
-                          ? const Icon(
-                              Icons.check_circle_rounded,
-                              color: InventaColors.primary,
-                              size: 22,
-                            )
-                          : null,
-                      onTap: () => Navigator.pop(context, item),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

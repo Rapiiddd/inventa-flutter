@@ -1,15 +1,17 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 
 import 'auth_service.dart';
 import 'foto_profil_service.dart';
 
 /// Service global untuk mengelola sesi autentikasi dan data profil mahasiswa
-/// secara persisten di SharedPreferences serta reaktif via ValueNotifier.
+/// secara persisten di EncryptedSharedPreferences serta reaktif via ValueNotifier.
 class SessionService {
   SessionService._();
   static final SessionService instance = SessionService._();
+
+  final EncryptedSharedPreferences _prefs = EncryptedSharedPreferences();
 
   AuthSession? _currentSession;
   AuthSession? get currentSession => _currentSession;
@@ -21,14 +23,27 @@ class SessionService {
   final ValueNotifier<AuthSession?> sessionNotifier =
       ValueNotifier<AuthSession?>(null);
 
-  /// Memuat sesi dari SharedPreferences saat aplikasi pertama kali dibuka / refresh Chrome.
+  Future<String> _safeGetString(String key) async {
+    try {
+      return await _prefs.getString(key);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Memuat sesi dari EncryptedSharedPreferences saat aplikasi pertama kali dibuka / refresh Chrome.
   Future<AuthSession?> init() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token') ?? prefs.getString('session_token');
-      final userStr = prefs.getString('auth_user') ?? prefs.getString('session_user');
+      var token = await _safeGetString('auth_token');
+      if (token.isEmpty) {
+        token = await _safeGetString('session_token');
+      }
+      var userStr = await _safeGetString('auth_user');
+      if (userStr.isEmpty) {
+        userStr = await _safeGetString('session_user');
+      }
 
-      if (token != null && token.isNotEmpty && userStr != null && userStr.isNotEmpty) {
+      if (token.isNotEmpty && userStr.isNotEmpty) {
         final decoded = jsonDecode(userStr);
         if (decoded is Map) {
           final user = Map<String, dynamic>.from(decoded);
@@ -45,22 +60,21 @@ class SessionService {
     return null;
   }
 
-  /// Menyimpan sesi ke memori dan SharedPreferences.
+  /// Menyimpan sesi ke memori dan EncryptedSharedPreferences.
   Future<void> saveSession(AuthSession session) async {
     _currentSession = session;
     sessionNotifier.value = session;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('auth_token', session.accessToken);
-      await prefs.setString('session_token', session.accessToken);
-      await prefs.setString('auth_user', jsonEncode(session.user));
-      await prefs.setString('session_user', jsonEncode(session.user));
+      await _prefs.setString('auth_token', session.accessToken);
+      await _prefs.setString('session_token', session.accessToken);
+      await _prefs.setString('auth_user', jsonEncode(session.user));
+      await _prefs.setString('session_user', jsonEncode(session.user));
     } catch (e) {
       debugPrint('SessionService.saveSession error: $e');
     }
   }
 
-  /// Memperbarui data pengguna yang sedang login di sesi dan SharedPreferences.
+  /// Memperbarui data pengguna yang sedang login di sesi dan EncryptedSharedPreferences.
   Future<void> updateUserData(Map<String, dynamic> updatedFields) async {
     if (_currentSession == null) return;
     try {
@@ -72,22 +86,20 @@ class SessionService {
       );
       sessionNotifier.value = _currentSession;
 
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('auth_user', jsonEncode(newUser));
-      await prefs.setString('session_user', jsonEncode(newUser));
+      await _prefs.setString('auth_user', jsonEncode(newUser));
+      await _prefs.setString('session_user', jsonEncode(newUser));
     } catch (e) {
       debugPrint('SessionService.updateUserData error: $e');
     }
   }
 
-  /// Mengambil data akademik (prodi, jurusan, semester) dari SharedPreferences.
+  /// Mengambil data akademik (prodi, jurusan, semester) dari EncryptedSharedPreferences.
   Future<Map<String, String?>> getAcademicData({
     String? email,
     String? nim,
     String? id,
   }) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       String? prodi;
       String? jurusan;
       String? semester;
@@ -99,14 +111,35 @@ class SessionService {
       ];
 
       for (final k in keys) {
-        prodi ??= prefs.getString('prodi_$k');
-        jurusan ??= prefs.getString('jurusan_$k');
-        semester ??= prefs.getString('semester_$k');
+        if (prodi == null) {
+          final p = await _safeGetString('prodi_$k');
+          if (p.isNotEmpty) prodi = p;
+        }
+        if (jurusan == null) {
+          final j = await _safeGetString('jurusan_$k');
+          if (j.isNotEmpty) jurusan = j;
+        }
+        if (semester == null) {
+          final s = await _safeGetString('semester_$k');
+          if (s.isNotEmpty) semester = s;
+        }
       }
 
-      prodi ??= prefs.getString('user_prodi') ?? prefs.getString('program_studi');
-      jurusan ??= prefs.getString('user_jurusan') ?? prefs.getString('jurusan');
-      semester ??= prefs.getString('user_semester') ?? prefs.getString('semester');
+      if (prodi == null) {
+        final p1 = await _safeGetString('user_prodi');
+        final p2 = await _safeGetString('program_studi');
+        prodi = p1.isNotEmpty ? p1 : (p2.isNotEmpty ? p2 : null);
+      }
+      if (jurusan == null) {
+        final j1 = await _safeGetString('user_jurusan');
+        final j2 = await _safeGetString('jurusan');
+        jurusan = j1.isNotEmpty ? j1 : (j2.isNotEmpty ? j2 : null);
+      }
+      if (semester == null) {
+        final s1 = await _safeGetString('user_semester');
+        final s2 = await _safeGetString('semester');
+        semester = s1.isNotEmpty ? s1 : (s2.isNotEmpty ? s2 : null);
+      }
 
       return {
         'prodi': prodi,
@@ -119,7 +152,7 @@ class SessionService {
     }
   }
 
-  /// Menyimpan data akademik ke SharedPreferences.
+  /// Menyimpan data akademik ke EncryptedSharedPreferences.
   Future<void> saveAcademicData({
     required String userId,
     String? email,
@@ -129,7 +162,6 @@ class SessionService {
     String? semester,
   }) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       final keys = [
         userId,
         if (email != null && email.isNotEmpty) email,
@@ -137,9 +169,9 @@ class SessionService {
       ];
 
       for (final k in keys) {
-        if (prodi != null) await prefs.setString('prodi_$k', prodi);
-        if (jurusan != null) await prefs.setString('jurusan_$k', jurusan);
-        if (semester != null) await prefs.setString('semester_$k', semester);
+        if (prodi != null) await _prefs.setString('prodi_$k', prodi);
+        if (jurusan != null) await _prefs.setString('jurusan_$k', jurusan);
+        if (semester != null) await _prefs.setString('semester_$k', semester);
       }
     } catch (e) {
       debugPrint('SessionService.saveAcademicData error: $e');
@@ -152,11 +184,10 @@ class SessionService {
     sessionNotifier.value = null;
     FotoProfilService.instance.fotoNotifier.value = null;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('auth_token');
-      await prefs.remove('session_token');
-      await prefs.remove('auth_user');
-      await prefs.remove('session_user');
+      await _prefs.remove('auth_token');
+      await _prefs.remove('session_token');
+      await _prefs.remove('auth_user');
+      await _prefs.remove('session_user');
     } catch (e) {
       debugPrint('SessionService.clear error: $e');
     }

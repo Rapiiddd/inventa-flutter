@@ -22,7 +22,7 @@ Future<void> showForgotPasswordSuccessDialog(
             Container(
               width: 72,
               height: 72,
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: InventaColors.tint,
                 shape: BoxShape.circle,
               ),

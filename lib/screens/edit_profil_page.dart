@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 
 import '../services/auth_service.dart';
 import '../services/foto_profil_service.dart';
@@ -242,7 +242,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
     };
 
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = EncryptedSharedPreferences();
       await prefs.setString('nama_$_userId', updated['nama'] as String);
       await prefs.setString('no_hp_$_userId', updated['no_hp'] as String);
       await SessionService.instance.saveAcademicData(

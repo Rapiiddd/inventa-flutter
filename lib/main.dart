@@ -1,6 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 
 import 'screens/forgot_password.dart';
 import 'screens/katalog_page.dart';
@@ -10,8 +11,21 @@ import 'screens/register_page.dart';
 import 'services/auth_service.dart';
 import 'services/session_service.dart';
 
-// final _authService = AuthService(baseUrl: 'http://127.0.0.1:8000/api');
-final _authService = AuthService(baseUrl: 'http://192.168.1.15:8000/api');
+/// Menentukan baseUrl API secara otomatis sesuai platform:
+/// - Override manual (HP fisik via Wi-Fi): `--dart-define=API_BASE_URL=http://<IP_LAPTOP>:8000/api`
+/// - Web / Windows / Desktop: `http://127.0.0.1:8000/api`
+/// - Android Emulator: `http://10.0.2.2:8000/api`
+String _resolveBaseUrl() {
+  const envUrl = String.fromEnvironment('API_BASE_URL');
+  if (envUrl.isNotEmpty) return envUrl;
+  if (kIsWeb) return 'http://127.0.0.1:8000/api';
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    return 'http://10.0.2.2:8000/api';
+  }
+  return 'http://127.0.0.1:8000/api';
+}
+
+final _authService = AuthService(baseUrl: _resolveBaseUrl());
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -140,11 +154,13 @@ class _InventaHome extends StatelessWidget {
                   onSubmit: (email) async {
                     try {
                       await _authService.forgotPassword(email: email);
-                      final prefs = await SharedPreferences.getInstance();
-                      await prefs.setString(
-                        'password_updated_at_email_${email.trim().toLowerCase()}',
-                        DateTime.now().toIso8601String(),
-                      );
+                      try {
+                        final prefs = EncryptedSharedPreferences();
+                        await prefs.setString(
+                          'password_updated_at_email_${email.trim().toLowerCase()}',
+                          DateTime.now().toIso8601String(),
+                        );
+                      } catch (_) {}
                       return null;
                     } on AuthException catch (e) {
                       return e.message;

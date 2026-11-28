@@ -287,10 +287,10 @@ class _KataSandiBerhasilPageState extends State<KataSandiBerhasilPage>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Header Row
-          Row(
+          const Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Expanded(
+              Expanded(
                 child: Row(
                   children: [
                     Icon(

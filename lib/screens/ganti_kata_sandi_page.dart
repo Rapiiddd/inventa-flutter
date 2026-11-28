@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 
 import '../services/auth_service.dart';
 import '../services/session_service.dart';
@@ -72,12 +72,14 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
         }
       }
 
-      final prefs = await SharedPreferences.getInstance();
-      final userId = widget.user?['id']?.toString() ?? 'default';
-      await prefs.setString(
-        'password_updated_at_$userId',
-        DateTime.now().toIso8601String(),
-      );
+      try {
+        final prefs = EncryptedSharedPreferences();
+        final userId = widget.user?['id']?.toString() ?? 'default';
+        await prefs.setString(
+          'password_updated_at_$userId',
+          DateTime.now().toIso8601String(),
+        );
+      } catch (_) {}
 
       if (!mounted) return;
       Navigator.pushReplacement(
@@ -329,13 +331,15 @@ class _GantiKataSandiPageState extends State<GantiKataSandiPage> {
                           final authService = AuthService(baseUrl: baseUrl);
                           try {
                             await authService.forgotPassword(email: email);
-                            final prefs = await SharedPreferences.getInstance();
-                            final userId =
-                                widget.user?['id']?.toString() ?? 'default';
-                            await prefs.setString(
-                              'password_updated_at_$userId',
-                              DateTime.now().toIso8601String(),
-                            );
+                            try {
+                              final prefs = EncryptedSharedPreferences();
+                              final userId =
+                                  widget.user?['id']?.toString() ?? 'default';
+                              await prefs.setString(
+                                'password_updated_at_$userId',
+                                DateTime.now().toIso8601String(),
+                              );
+                            } catch (_) {}
                             return null;
                           } on AuthException catch (e) {
                             return e.message;

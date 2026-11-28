@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 import '../services/auth_service.dart';
 import '../services/foto_profil_service.dart';
 import '../services/katalog_service.dart';
@@ -62,15 +62,23 @@ class _ProfilPageState extends State<ProfilPage> {
   }
 
   Future<void> _loadPasswordUpdatedAt() async {
-    final prefs = await SharedPreferences.getInstance();
-    final rawById = prefs.getString('password_updated_at_$_userId');
+    final prefs = EncryptedSharedPreferences();
+    Future<String> safeGet(String key) async {
+      try {
+        return await prefs.getString(key);
+      } catch (_) {
+        return '';
+      }
+    }
+
+    final rawById = await safeGet('password_updated_at_$_userId');
     final email = widget.user?['email']?.toString().trim().toLowerCase() ?? '';
     final rawByEmail = email.isNotEmpty
-        ? prefs.getString('password_updated_at_email_$email')
-        : null;
+        ? await safeGet('password_updated_at_email_$email')
+        : '';
 
-    final dtById = rawById != null ? DateTime.tryParse(rawById) : null;
-    final dtByEmail = rawByEmail != null ? DateTime.tryParse(rawByEmail) : null;
+    final dtById = rawById.isNotEmpty ? DateTime.tryParse(rawById) : null;
+    final dtByEmail = rawByEmail.isNotEmpty ? DateTime.tryParse(rawByEmail) : null;
 
     DateTime? updatedAt;
     if (dtById != null && dtByEmail != null) {
@@ -196,18 +204,23 @@ class _ProfilPageState extends State<ProfilPage> {
       } catch (_) {}
     }
 
-    // Cek juga dari SharedPreferences bila tersimpan saat register/sesi sebelumnya
+    // Cek juga dari EncryptedSharedPreferences bila tersimpan saat register/sesi sebelumnya
     // Hanya cari key foto_ktm (foto profil sudah dipisah ke _loadFotoProfil)
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = EncryptedSharedPreferences();
       final keys = [
         'foto_ktm_$_userId',
         if (_userData['nim'] != null && _userData['nim'] != '-') 'foto_ktm_${_userData['nim']}',
         if (_userData['email'] != null && _userData['email'] != '-') 'foto_ktm_${_userData['email']}',
       ];
       for (final k in keys) {
-        final b64 = prefs.getString(k);
-        if (b64 != null && b64.isNotEmpty) {
+        String b64 = '';
+        try {
+          b64 = await prefs.getString(k);
+        } catch (_) {
+          b64 = '';
+        }
+        if (b64.isNotEmpty) {
           String clean = b64.contains(',') ? b64.split(',').last : b64;
           clean = clean.replaceAll(RegExp(r'\s+'), '');
           final bytes = base64Decode(clean);
@@ -690,9 +703,9 @@ class _ProfilPageState extends State<ProfilPage> {
                             onPressed: () async {
                               final bytesToSave = tempPhotoBytes!;
                               await FotoProfilService.instance.save(_userId, bytesToSave);
-                              // Simpan juga ke SharedPreferences dan state lokal foto_ktm
+                              // Simpan juga ke EncryptedSharedPreferences dan state lokal foto_ktm
                               try {
-                                final prefs = await SharedPreferences.getInstance();
+                                final prefs = EncryptedSharedPreferences();
                                 final b64 = base64Encode(bytesToSave);
                                 await prefs.setString('foto_ktm_$_userId', b64);
                                 if (_userData['nim'] != null && _userData['nim'] != '-') {

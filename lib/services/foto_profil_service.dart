@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 
 /// Service untuk mengelola foto profil mahasiswa.
 ///
@@ -13,17 +13,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// Prioritas tampilan:
 ///   1. Bytes lokal (foto baru dipilih dari device, belum di-upload)
-///   2. Bytes yang sudah disimpan di SharedPreferences (cache lokal)
+///   2. Bytes yang sudah disimpan di EncryptedSharedPreferences (cache lokal)
 ///   3. Gambar dari URL server (foto_profil dari database)
 class FotoProfilService {
   FotoProfilService._();
   static final FotoProfilService instance = FotoProfilService._();
+
+  final EncryptedSharedPreferences _prefs = EncryptedSharedPreferences();
 
   /// ValueNotifier global untuk menyinkronkan foto profil (bytes) di seluruh aplikasi.
   final ValueNotifier<Uint8List?> fotoNotifier = ValueNotifier<Uint8List?>(null);
 
   /// ValueNotifier untuk URL foto profil dari server (kolom foto_profil).
   final ValueNotifier<String?> fotoUrlNotifier = ValueNotifier<String?>(null);
+
+  Future<String> _safeGetString(String key) async {
+    try {
+      return await _prefs.getString(key);
+    } catch (_) {
+      return '';
+    }
+  }
 
   String _getKey(String? userId) {
     final cleanId = (userId == null || userId.trim().isEmpty) ? 'guest' : userId.trim();
@@ -35,19 +45,18 @@ class FotoProfilService {
     return 'foto_profil_url_$cleanId';
   }
 
-  /// Memuat foto profil dari SharedPreferences (cache bytes) berdasarkan userId.
+  /// Memuat foto profil dari EncryptedSharedPreferences (cache bytes) berdasarkan userId.
   /// Jika tidak ada cache bytes, coba gunakan URL yang tersimpan.
   Future<Uint8List?> load(String? userId) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       // Load cached URL
-      final savedUrl = prefs.getString(_getUrlKey(userId));
-      if (savedUrl != null && savedUrl.isNotEmpty) {
+      final savedUrl = await _safeGetString(_getUrlKey(userId));
+      if (savedUrl.isNotEmpty) {
         fotoUrlNotifier.value = savedUrl;
       }
       // Load cached bytes
-      final base64String = prefs.getString(_getKey(userId));
-      if (base64String != null && base64String.isNotEmpty) {
+      final base64String = await _safeGetString(_getKey(userId));
+      if (base64String.isNotEmpty) {
         final bytes = base64Decode(base64String);
         fotoNotifier.value = bytes;
         return bytes;
@@ -80,8 +89,7 @@ class FotoProfilService {
 
     // Simpan URL ke prefs
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_getUrlKey(userId), url);
+      await _prefs.setString(_getUrlKey(userId), url);
     } catch (_) {}
 
     // Unduh bytes
@@ -97,13 +105,12 @@ class FotoProfilService {
     return null;
   }
 
-  /// Menyimpan foto profil ke SharedPreferences sebagai base64 string.
+  /// Menyimpan foto profil ke EncryptedSharedPreferences sebagai base64 string.
   Future<bool> save(String? userId, Uint8List bytes) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       final key = _getKey(userId);
       final base64String = base64Encode(bytes);
-      final success = await prefs.setString(key, base64String);
+      final success = await _prefs.setString(key, base64String);
       if (success) {
         fotoNotifier.value = bytes;
       }
@@ -117,22 +124,20 @@ class FotoProfilService {
   /// Menyimpan URL foto profil server ke cache.
   Future<void> saveUrl(String? userId, String url) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_getUrlKey(userId), url);
+      await _prefs.setString(_getUrlKey(userId), url);
       fotoUrlNotifier.value = url;
     } catch (e) {
       debugPrint('Gagal menyimpan URL foto profil: $e');
     }
   }
 
-  /// Menghapus foto profil dari SharedPreferences (cache lokal + URL).
+  /// Menghapus foto profil dari EncryptedSharedPreferences (cache lokal + URL).
   Future<bool> clear(String? userId) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       final key = _getKey(userId);
       final urlKey = _getUrlKey(userId);
-      await prefs.remove(urlKey);
-      final success = await prefs.remove(key);
+      await _prefs.remove(urlKey);
+      final success = await _prefs.remove(key);
       if (success) {
         fotoNotifier.value = null;
         fotoUrlNotifier.value = null;
