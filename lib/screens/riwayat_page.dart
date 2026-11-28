@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/katalog_service.dart';
+import 'detail_peminjaman_page.dart';
+import 'pengembalian_page.dart';
 
 /// Status kategori peminjaman untuk pemetaan badge dan filter
 enum RiwayatStatusCategory {
@@ -10,6 +12,7 @@ enum RiwayatStatusCategory {
   sedangDipinjam,
   sudahDikembalikan,
   ditolak,
+  dibatalkan,
   terlambat,
   lainnya,
 }
@@ -194,6 +197,17 @@ class _RiwayatPageState extends State<RiwayatPage> {
       );
     }
 
+    // 5b. dibatalkan / cancelled / batal -> label "Dibatalkan" (abu-abu)
+    if (norm == 'dibatalkan' || norm == 'cancelled' || norm == 'canceled' || norm == 'batal') {
+      return const StatusInfo(
+        label: 'Dibatalkan',
+        bgColor: Color(0xFFF1F5F9),
+        textColor: Color(0xFF475569),
+        dotColor: Color(0xFF94A3B8),
+        category: RiwayatStatusCategory.dibatalkan,
+      );
+    }
+
     // 6. terlambat / belum_kembali -> label "Terlambat" (merah)
     if (norm == 'terlambat' ||
         norm == 'belumkembali' ||
@@ -243,7 +257,8 @@ class _RiwayatPageState extends State<RiwayatPage> {
 
     if (filter == 'Selesai') {
       return cat == RiwayatStatusCategory.sudahDikembalikan ||
-          cat == RiwayatStatusCategory.ditolak;
+          cat == RiwayatStatusCategory.ditolak ||
+          cat == RiwayatStatusCategory.dibatalkan;
     }
 
     if (filter == 'Menunggu' || filter == 'Menunggu Persetujuan') {
@@ -544,6 +559,85 @@ class _RiwayatPageState extends State<RiwayatPage> {
               ),
             ),
           ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final statusInfo = _resolveStatusInfo(status);
+                    final result = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => DetailPeminjamanPage(
+                          peminjaman: item,
+                          statusInfo: statusInfo,
+                          katalogService: _katalogService,
+                        ),
+                      ),
+                    );
+                    if (result == true) {
+                      _fetchRiwayat();
+                    }
+                  },
+                  icon: const Icon(Icons.visibility_outlined, size: 16),
+                  label: const Text('Detail Peminjaman'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF004D99),
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              if (_resolveStatusInfo(status).category ==
+                      RiwayatStatusCategory.sedangDipinjam ||
+                  _resolveStatusInfo(status).category ==
+                      RiwayatStatusCategory.terlambat) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      final result = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => PengembalianPage(
+                            peminjaman: item,
+                            katalogService: _katalogService,
+                          ),
+                        ),
+                      );
+                      if (result == true) {
+                        _fetchRiwayat();
+                      }
+                    },
+                    icon:
+                        const Icon(Icons.assignment_return_outlined, size: 16),
+                    label: const Text('Ajukan Pengembalian'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF004D99),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
