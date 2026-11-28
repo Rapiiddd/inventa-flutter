@@ -229,10 +229,12 @@ class KatalogService {
 
   /// Mengajukan pengembalian alat yang sedang dipinjam ke backend.
   /// POST '$_baseUrl/peminjaman/{peminjamanId}/pengembalian'
-  /// Mendukung unggah foto bukti opsional via multipart/form-data.
+  /// Wajib menyertakan foto bukti dan koordinat GPS (latitude, longitude).
   Future<Map<String, dynamic>> ajukanPengembalian({
     required int peminjamanId,
     required String kondisi,
+    required double latitude,
+    required double longitude,
     String catatan = '',
     Uint8List? fotoBuktiBytes,
     String? fotoBuktiFileName,
@@ -254,6 +256,8 @@ class KatalogService {
           request.headers['Authorization'] = 'Bearer $token';
         }
         request.fields['kondisi'] = kondisi;
+        request.fields['latitude'] = latitude.toString();
+        request.fields['longitude'] = longitude.toString();
         if (trimmedCatatan.isNotEmpty) {
           request.fields['catatan'] = trimmedCatatan;
         }
@@ -279,6 +283,8 @@ class KatalogService {
               headers: _buildHeaders(),
               body: jsonEncode({
                 'kondisi': kondisi,
+                'latitude': latitude,
+                'longitude': longitude,
                 if (trimmedCatatan.isNotEmpty) 'catatan': trimmedCatatan,
               }),
             )

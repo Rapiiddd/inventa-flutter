@@ -10,6 +10,7 @@ enum RiwayatStatusCategory {
   menungguPersetujuan,
   disetujuiSiapDiambil,
   sedangDipinjam,
+  menungguPengembalian,
   sudahDikembalikan,
   ditolak,
   dibatalkan,
@@ -172,6 +173,17 @@ class _RiwayatPageState extends State<RiwayatPage> {
       );
     }
 
+    // 3b. menunggu_pengembalian / pengembalian -> label "Menunggu Verifikasi Kembali" (oranye)
+    if (norm == 'menunggupengembalian' || norm == 'pengembalian') {
+      return const StatusInfo(
+        label: 'Menunggu Verifikasi Kembali',
+        bgColor: Color(0xFFFEF0C7),
+        textColor: Color(0xFFB54708),
+        dotColor: Color(0xFFF79009),
+        category: RiwayatStatusCategory.menungguPengembalian,
+      );
+    }
+
     // 4. sudah_dikembalikan / dikembalikan / selesai -> label "Sudah Dikembalikan" (abu-abu)
     if (norm == 'sudahdikembalikan' ||
         norm == 'dikembalikan' ||
@@ -252,6 +264,7 @@ class _RiwayatPageState extends State<RiwayatPage> {
       return cat == RiwayatStatusCategory.menungguPersetujuan ||
           cat == RiwayatStatusCategory.disetujuiSiapDiambil ||
           cat == RiwayatStatusCategory.sedangDipinjam ||
+          cat == RiwayatStatusCategory.menungguPengembalian ||
           cat == RiwayatStatusCategory.terlambat;
     }
 
@@ -376,7 +389,12 @@ class _RiwayatPageState extends State<RiwayatPage> {
     final tglPinjam = _formatSimpleDate(rawTglPinjam);
     final tglKembali = _formatSimpleDate(rawTglKembali);
     final keperluan = (item['keperluan'] ?? '').toString();
+    final catatanAdmin = (item['catatan_admin'] ?? '').toString().trim();
     final createdAt = (item['created_at'] ?? '').toString();
+    final statusCategory = _resolveStatusInfo(status).category;
+    final showRejectedNotice = catatanAdmin.isNotEmpty &&
+        (statusCategory == RiwayatStatusCategory.sedangDipinjam ||
+            statusCategory == RiwayatStatusCategory.terlambat);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -548,6 +566,29 @@ class _RiwayatPageState extends State<RiwayatPage> {
               ],
             ),
           ),
+
+          if (showRejectedNotice) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEE4E2),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Text(
+                'Bukti pengembalian ditolak: $catatanAdmin',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFB42318),
+                ),
+              ),
+            ),
+          ],
 
           if (createdAt.isNotEmpty) ...[
             const SizedBox(height: 8),

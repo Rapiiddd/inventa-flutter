@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/auth_service.dart';
@@ -8,8 +9,8 @@ import '../services/katalog_service.dart';
 import '../widgets/inventa_widgets.dart';
 
 /// Halaman Pengajuan Pengembalian Alat UKM INVENTA.
-/// Menampilkan ringkasan peminjaman aktif, pilihan kondisi alat saat
-/// dikembalikan, unggah foto bukti, serta catatan & persetujuan serah terima.
+/// Memerlukan GPS aktif di lokasi pengembalian serta foto bukti pengembalian
+/// yang akan diverifikasi (approve/reject) oleh Admin UKM.
 class PengembalianPage extends StatefulWidget {
   const PengembalianPage({
     super.key,
@@ -77,11 +78,17 @@ class _PengembalianPageState extends State<PengembalianPage> {
   bool _agreedToChecklist = false;
   bool _isSubmitting = false;
 
+  bool _isFetchingLocation = false;
+  double? _latitude;
+  double? _longitude;
+  String? _locationError;
+
   @override
   void initState() {
     super.initState();
     _katalogService = widget.katalogService ?? KatalogService();
     _catatanController.addListener(_onFieldChanged);
+    _ambilLokasiGps();
   }
 
   void _onFieldChanged() {
@@ -92,9 +99,6 @@ class _PengembalianPageState extends State<PengembalianPage> {
   void dispose() {
     _catatanController.removeListener(_onFieldChanged);
     _catatanController.dispose();
-    if (widget.katalogService == null) {
-      _katalogService.close();
-    }
     super.dispose();
   }
 
@@ -121,6 +125,9 @@ class _PengembalianPageState extends State<PengembalianPage> {
 
   String get _keperluan => (widget.peminjaman['keperluan'] ?? '').toString();
 
+  String get _catatanAdmin =>
+      (widget.peminjaman['catatan_admin'] ?? '').toString();
+
   bool get _isTerlambat {
     final norm = (widget.peminjaman['status'] ?? '')
         .toString()
@@ -135,12 +142,83 @@ class _PengembalianPageState extends State<PengembalianPage> {
 
   bool get _isCatatanRequired => _selectedKondisi != 'baik';
 
+  bool get _hasValidLocation => _latitude != null && _longitude != null;
+
+  bool get _hasFotoBukti =>
+      _fotoBuktiBytes != null && _fotoBuktiBytes!.isNotEmpty;
+
   bool get _isFormReady {
     if (!_agreedToChecklist) return false;
+    if (!_hasFotoBukti) return false;
+    if (!_hasValidLocation) return false;
     if (_isCatatanRequired && _catatanController.text.trim().isEmpty) {
       return false;
     }
     return true;
+  }
+
+  // ---------- GPS ----------
+  Future<void> _ambilLokasiGps() async {
+    setState(() {
+      _isFetchingLocation = true;
+      _locationError = null;
+    });
+
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (!mounted) return;
+        setState(() {
+          _latitude = null;
+          _longitude = null;
+          _locationError =
+              'GPS tidak aktif. Aktifkan layanan lokasi perangkat Anda terlebih dahulu.';
+          _isFetchingLocation = false;
+        });
+        return;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (!mounted) return;
+        setState(() {
+          _latitude = null;
+          _longitude = null;
+          _locationError =
+              'Izin lokasi ditolak. Izinkan akses lokasi agar dapat mengirim bukti pengembalian.';
+          _isFetchingLocation = false;
+        });
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _latitude = pos.latitude;
+        _longitude = pos.longitude;
+        _locationError = null;
+        _isFetchingLocation = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _latitude = null;
+        _longitude = null;
+        _locationError = 'Gagal mendapatkan lokasi GPS: $e';
+        _isFetchingLocation = false;
+      });
+    }
   }
 
   // ---------- Helper ----------
@@ -242,17 +320,6 @@ class _PengembalianPageState extends State<PengembalianPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined,
-                    color: InventaColors.primary),
-                title: const Text('Pilih dari Galeri',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: const Text('JPG, JPEG, atau PNG (maks. 2 MB)'),
-                onTap: () {
-                  Navigator.pop(bCtx);
-                  _pickBuktiFoto(ImageSource.gallery);
-                },
-              ),
               if (!kIsWeb)
                 ListTile(
                   leading: const Icon(Icons.camera_alt_outlined,
@@ -263,6 +330,18 @@ class _PengembalianPageState extends State<PengembalianPage> {
                   onTap: () {
                     Navigator.pop(bCtx);
                     _pickBuktiFoto(ImageSource.camera);
+                  },
+                ),
+              if (kIsWeb)
+                ListTile(
+                  leading: const Icon(Icons.photo_library_outlined,
+                      color: InventaColors.primary),
+                  title: const Text('Pilih dari Galeri',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('JPG, JPEG, atau PNG (maks. 2 MB)'),
+                  onTap: () {
+                    Navigator.pop(bCtx);
+                    _pickBuktiFoto(ImageSource.gallery);
                   },
                 ),
               if (_fotoBuktiBytes != null)
@@ -295,7 +374,28 @@ class _PengembalianPageState extends State<PengembalianPage> {
   Future<void> _submitPengembalian() async {
     FocusScope.of(context).unfocus();
     if (_isSubmitting) return;
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!_formKey.currentState!.validate()) return;
+
+    if (!_hasValidLocation) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Aktifkan GPS dan pastikan lokasi sudah terdeteksi.'),
+          backgroundColor: InventaColors.error,
+        ),
+      );
+      return;
+    }
+
+    if (!_hasFotoBukti) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Foto bukti pengembalian wajib diunggah.'),
+          backgroundColor: InventaColors.error,
+        ),
+      );
+      return;
+    }
+
     if (!_agreedToChecklist) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -314,6 +414,8 @@ class _PengembalianPageState extends State<PengembalianPage> {
         'peminjaman_id': _peminjamanId,
         'kondisi': _selectedKondisi,
         'catatan': _catatanController.text.trim(),
+        'latitude': _latitude,
+        'longitude': _longitude,
         if (_fotoBuktiName != null) 'foto_bukti_name': _fotoBuktiName,
       };
 
@@ -323,6 +425,8 @@ class _PengembalianPageState extends State<PengembalianPage> {
         await _katalogService.ajukanPengembalian(
           peminjamanId: _peminjamanId,
           kondisi: _selectedKondisi,
+          latitude: _latitude!,
+          longitude: _longitude!,
           catatan: _catatanController.text.trim(),
           fotoBuktiBytes: _fotoBuktiBytes,
           fotoBuktiFileName: _fotoBuktiName,
@@ -332,7 +436,7 @@ class _PengembalianPageState extends State<PengembalianPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Pengajuan pengembalian berhasil dikirim'),
+          content: Text('Bukti pengembalian berhasil dikirim untuk verifikasi Admin UKM.'),
           backgroundColor: InventaColors.success,
           duration: Duration(seconds: 2),
         ),
@@ -369,20 +473,26 @@ class _PengembalianPageState extends State<PengembalianPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_catatanAdmin.trim().isNotEmpty) ...[
+                      _buildRejectedNoticeBanner(),
+                      const SizedBox(height: 14),
+                    ],
                     if (_isTerlambat) ...[
                       _buildTerlambatBanner(),
                       const SizedBox(height: 14),
                     ],
                     _buildRingkasanPeminjamanCard(),
                     const SizedBox(height: 14),
-                    _buildKondisiAlatCard(),
+                    _buildLokasiGpsCard(),
                     const SizedBox(height: 14),
                     _buildFotoBuktiCard(),
+                    const SizedBox(height: 14),
+                    _buildKondisiAlatCard(),
                     const SizedBox(height: 14),
                     _buildCatatanDanPersetujuanCard(),
                     const SizedBox(height: 18),
                     GradientButton(
-                      label: 'Ajukan Pengembalian',
+                      label: 'Kirim Bukti Pengembalian',
                       trailingIcon: Icons.assignment_turned_in_rounded,
                       isLoading: _isSubmitting,
                       onPressed: _isFormReady ? _submitPengembalian : null,
@@ -409,6 +519,49 @@ class _PengembalianPageState extends State<PengembalianPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildRejectedNoticeBanner() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: InventaColors.errorBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline_rounded,
+              color: InventaColors.errorDark, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Pengembalian Sebelumnya Ditolak Admin UKM',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: InventaColors.errorDark,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Alasan: $_catatanAdmin',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF991B1B),
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -458,6 +611,154 @@ class _PengembalianPageState extends State<PengembalianPage> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLokasiGpsCard() {
+    return Container(
+      decoration: _cardDecoration(),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const FieldLabel('Verifikasi Lokasi GPS', isRequired: true),
+              TextButton.icon(
+                onPressed: _isFetchingLocation ? null : _ambilLokasiGps,
+                icon: const Icon(Icons.my_location_rounded, size: 15),
+                label: Text(_isFetchingLocation ? 'Mencari...' : 'Perbarui'),
+                style: TextButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'GPS wajib aktif dan berada di area Sekretariat UKM / Gedung PKM Polines.',
+            style: TextStyle(fontSize: 12, color: InventaColors.textMuted),
+          ),
+          const SizedBox(height: 12),
+          if (_isFetchingLocation)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: const Row(
+                children: [
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 10),
+                  Text(
+                    'Mengambil koordinat GPS Anda...',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: InventaColors.textBody,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (_hasValidLocation)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF3),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFA6F4C5)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.location_on_rounded,
+                    color: InventaColors.success,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'GPS Aktif & Terdeteksi',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: InventaColors.success,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${_latitude!.toStringAsFixed(6)}, ${_longitude!.toStringAsFixed(6)}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: InventaColors.textBody,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: InventaColors.errorBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.location_off_rounded,
+                        color: InventaColors.errorDark,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _locationError ?? 'Lokasi GPS belum tersedia.',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: InventaColors.errorDark,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (!kIsWeb) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => Geolocator.openLocationSettings(),
+                        child: const Text('Buka Pengaturan Lokasi'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -686,17 +987,10 @@ class _PengembalianPageState extends State<PengembalianPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Foto Bukti Pengembalian (Opsional)',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: InventaColors.textDark,
-            ),
-          ),
+          const FieldLabel('Foto Bukti Pengembalian', isRequired: true),
           const SizedBox(height: 4),
           const Text(
-            'Unggah foto kondisi alat saat dikembalikan (JPG/PNG, maks. 2 MB).',
+            'Wajib unggah foto kondisi alat saat berada di lokasi pengembalian (JPG/PNG, maks. 2 MB).',
             style: TextStyle(fontSize: 12, color: InventaColors.textMuted),
           ),
           const SizedBox(height: 12),
@@ -751,7 +1045,7 @@ class _PengembalianPageState extends State<PengembalianPage> {
                         size: 30, color: InventaColors.primary),
                     SizedBox(height: 8),
                     Text(
-                      'Tambah Foto Bukti Alat',
+                      'Ambil / Pilih Foto Bukti Alat',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -760,7 +1054,7 @@ class _PengembalianPageState extends State<PengembalianPage> {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Ketuk untuk memilih dari galeri atau kamera',
+                      'Wajib diisi sebelum mengirim pengembalian',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: InventaColors.textMuted,
@@ -842,7 +1136,7 @@ class _PengembalianPageState extends State<PengembalianPage> {
             controlAffinity: ListTileControlAffinity.leading,
             activeColor: InventaColors.primary,
             title: const Text(
-              'Saya menyatakan alat yang dikembalikan sesuai kondisi di atas dan siap diperiksa oleh pengurus UKM.',
+              'Saya menyatakan alat yang dikembalikan sesuai kondisi di atas dan siap diverifikasi oleh Admin UKM.',
               style: TextStyle(
                 fontSize: 12.5,
                 color: InventaColors.textDark,
