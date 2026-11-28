@@ -1622,20 +1622,11 @@ class _ProfilPageState extends State<ProfilPage> {
         indicatorColor: const Color(0xFFE8F1FC),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (index) {
-          if (index == 0) {
-            Navigator.pop(context);
-          } else if (index == 3) {
+          if (index == 3) {
             // Sudah di profil
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  index == 1 ? 'Halaman Riwayat segera hadir.' : 'Halaman Notifikasi segera hadir.',
-                ),
-                duration: const Duration(seconds: 1),
-              ),
-            );
+            return;
           }
+          Navigator.pop(context, index);
         },
         destinations: const [
           NavigationDestination(
