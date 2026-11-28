@@ -469,4 +469,121 @@ class KatalogService {
       );
     }
   }
+
+  /// Mengambil daftar notifikasi pengguna yang sedang login.
+  /// GET '$_baseUrl/notifikasi' -> { data: [...], unread_count: int }
+  Future<Map<String, dynamic>> getNotifikasi() async {
+    final uri = Uri.parse('$_baseUrl/notifikasi');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .get(uri, headers: _buildHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    if (response.statusCode == 401) {
+      await SessionService.instance.clear();
+      throw const AuthException('Sesi telah berakhir. Silakan login kembali.');
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('Respons server bukan JSON yang valid.');
+    }
+
+    if (decoded is! Map) {
+      throw const AuthException('Format respons server tidak sesuai.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = data['message']?.toString();
+      throw AuthException(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Gagal memuat notifikasi (HTTP ${response.statusCode}).',
+      );
+    }
+
+    final rawList = data['data'];
+    final list = rawList is List
+        ? rawList.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : <Map<String, dynamic>>[];
+
+    final rawUnread = data['unread_count'];
+    final unreadCount = rawUnread is int
+        ? rawUnread
+        : int.tryParse(rawUnread?.toString() ?? '') ??
+            list.where((e) => e['dibaca'] != true).length;
+
+    return {
+      'data': list,
+      'unread_count': unreadCount,
+    };
+  }
+
+  /// Menandai satu notifikasi sebagai sudah dibaca.
+  Future<int> markNotifikasiRead(int id) async {
+    final uri = Uri.parse('$_baseUrl/notifikasi/$id/read');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(uri, headers: _buildHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    if (response.statusCode == 401) {
+      await SessionService.instance.clear();
+      throw const AuthException('Sesi telah berakhir. Silakan login kembali.');
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map && decoded['unread_count'] != null) {
+      return int.tryParse(decoded['unread_count'].toString()) ?? 0;
+    }
+    return 0;
+  }
+
+  /// Menandai semua notifikasi sebagai sudah dibaca.
+  Future<void> markAllNotifikasiRead() async {
+    final uri = Uri.parse('$_baseUrl/notifikasi/read-all');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .post(uri, headers: _buildHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    if (response.statusCode == 401) {
+      await SessionService.instance.clear();
+      throw const AuthException('Sesi telah berakhir. Silakan login kembali.');
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw AuthException('Gagal memperbarui notifikasi (HTTP ${response.statusCode}).');
+    }
+  }
 }
