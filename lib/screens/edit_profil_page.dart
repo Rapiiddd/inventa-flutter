@@ -2,13 +2,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/auth_service.dart';
 import '../services/foto_profil_service.dart';
 import '../services/session_service.dart';
 import '../widgets/inventa_widgets.dart';
 
 /// Halaman Edit Profil Mahasiswa INVENTA.
-/// Menampilkan data akademik terkunci (NIM, prodi, jurusan, email) yang
-/// tersinkronisasi dengan SIAKAD, serta form edit data kontak (nama, WA, ID Line).
+/// Menampilkan data akademik (NIM, prodi pilih-dropdown, email),
+/// serta form edit data kontak (nama, WA, ID Line).
 class EditProfilPage extends StatefulWidget {
   const EditProfilPage({
     super.key,
@@ -24,15 +25,24 @@ class EditProfilPage extends StatefulWidget {
 }
 
 class _EditProfilPageState extends State<EditProfilPage> {
+  // ── Keys ──────────────────────────────────────────────────────────────────
   final _formKey = GlobalKey<FormState>();
 
+  // ── Controllers ───────────────────────────────────────────────────────────
   late final TextEditingController _namaController;
   late final TextEditingController _waController;
-  late final TextEditingController _prodiJurusanController;
   late final TextEditingController _lineController;
 
+  // ── State ─────────────────────────────────────────────────────────────────
   bool _isLoading = false;
 
+  // Prodi dropdown
+  List<ProdiItem> _prodiList = [];
+  ProdiItem? _selectedProdi;
+  bool _prodiLoading = true;
+  String? _prodiError;
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
   String get _userId =>
       widget.user?['id']?.toString() ??
       widget.user?['userId']?.toString() ??
@@ -42,79 +52,141 @@ class _EditProfilPageState extends State<EditProfilPage> {
 
   String get _nim {
     final raw = widget.user?['nim']?.toString();
-    return (raw != null && raw.trim().isNotEmpty && raw != '-') ? raw.trim() : '-';
+    return (raw != null && raw.trim().isNotEmpty && raw != '-')
+        ? raw.trim()
+        : '-';
   }
 
   String get _email {
     final raw = widget.user?['email']?.toString();
-    return (raw != null && raw.trim().isNotEmpty && raw != '-') ? raw.trim() : '-';
+    return (raw != null && raw.trim().isNotEmpty && raw != '-')
+        ? raw.trim()
+        : '-';
   }
 
-  String get _jurusan {
-    final raw = widget.user?['jurusan']?.toString();
-    return (raw != null && raw.trim().isNotEmpty && raw != '-') ? raw.trim() : '-';
-  }
-
-  String get _programStudi {
-    final raw = widget.user?['program_studi']?.toString() ?? widget.user?['prodi']?.toString();
-    return (raw != null && raw.trim().isNotEmpty && raw != '-') ? raw.trim() : '-';
+  int? get _currentProdiId {
+    final raw = widget.user?['prodi_id'];
+    if (raw == null) return null;
+    return int.tryParse(raw.toString());
   }
 
   String get _initials {
     final text = _namaController.text.trim();
     if (text.isEmpty || text == '-') return '?';
-    final parts = text.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts =
+        text.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return '?';
-    if (parts.length == 1) {
-      return parts[0].substring(0, 1).toUpperCase();
-    }
+    if (parts.length == 1) return parts[0].substring(0, 1).toUpperCase();
     return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
   }
 
+  // ── Lifecycle ─────────────────────────────────────────────────────────────
   @override
   void initState() {
     super.initState();
     FotoProfilService.instance.load(_userId);
 
-    final rawNama = widget.user?['nama']?.toString() ?? widget.user?['name']?.toString() ?? '';
+    final rawNama =
+        widget.user?['nama']?.toString() ??
+        widget.user?['name']?.toString() ??
+        '';
     final initialNama = (rawNama != '-' && rawNama.isNotEmpty) ? rawNama : '';
 
-    final rawHp = widget.user?['no_hp']?.toString() ?? widget.user?['phone']?.toString() ?? '';
-    var cleanWa = (rawHp != '-' && rawHp.isNotEmpty) ? rawHp.replaceAll(RegExp(r'\D'), '') : '';
+    final rawHp =
+        widget.user?['no_hp']?.toString() ??
+        widget.user?['phone']?.toString() ??
+        '';
+    var cleanWa =
+        (rawHp != '-' && rawHp.isNotEmpty)
+            ? rawHp.replaceAll(RegExp(r'\D'), '')
+            : '';
     if (cleanWa.startsWith('62')) {
       cleanWa = cleanWa.substring(2);
     } else if (cleanWa.startsWith('0')) {
       cleanWa = cleanWa.substring(1);
     }
 
-    final p = _programStudi;
-    final j = _jurusan;
-    String prodiJurusanText = '';
-    if (p != '-' && j != '-') {
-      prodiJurusanText = p == j ? p : '$p - $j';
-    } else if (p != '-') {
-      prodiJurusanText = p;
-    } else if (j != '-') {
-      prodiJurusanText = j;
-    }
-
     _namaController = TextEditingController(text: initialNama);
     _waController = TextEditingController(text: cleanWa);
-    _prodiJurusanController = TextEditingController(text: prodiJurusanText);
     _lineController = TextEditingController(
       text: widget.user?['id_line']?.toString() ?? '',
     );
+
+    _loadProdiList();
   }
 
   @override
   void dispose() {
     _namaController.dispose();
     _waController.dispose();
-    _prodiJurusanController.dispose();
     _lineController.dispose();
     super.dispose();
   }
 
+  // ── Load Prodi ────────────────────────────────────────────────────────────
+  Future<void> _loadProdiList() async {
+    setState(() {
+      _prodiLoading = true;
+      _prodiError = null;
+    });
+    try {
+      final baseUrl = AuthService.lastBaseUrl;
+      if (baseUrl == null || baseUrl.isEmpty) {
+        throw Exception('URL server tidak ditemukan.');
+      }
+      final authService = AuthService(baseUrl: baseUrl);
+      try {
+        final list = await authService.getProdiList();
+        if (!mounted) return;
+        setState(() {
+          _prodiList = list;
+          _prodiLoading = false;
+          final currentId = _currentProdiId;
+          if (currentId != null) {
+            try {
+              _selectedProdi = list.firstWhere((p) => p.id == currentId);
+            } catch (_) {
+              _selectedProdi = null;
+            }
+          }
+        });
+      } finally {
+        authService.close();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _prodiLoading = false;
+        _prodiError = 'Gagal memuat daftar prodi.';
+      });
+    }
+  }
+
+  // ── Open Prodi Picker ─────────────────────────────────────────────────────
+  Future<void> _openProdiPicker() async {
+    if (_prodiLoading) return;
+    FocusScope.of(context).unfocus();
+    final selected = await showModalBottomSheet<ProdiItem>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => _EditProdiPickerModal(
+        prodiList: _prodiList,
+        selectedProdi: _selectedProdi,
+        isLoading: _prodiLoading,
+        errorMessage: _prodiError,
+        onRetry: _loadProdiList,
+      ),
+    );
+
+    if (selected != null) {
+      setState(() {
+        _selectedProdi = selected;
+      });
+    }
+  }
+
+  // ── Foto Profil ───────────────────────────────────────────────────────────
   Future<void> _handlePickPhoto(bool hasExistingPhoto) async {
     await FotoProfilService.showPhotoPickerBottomSheet(
       context: context,
@@ -145,59 +217,64 @@ class _EditProfilPageState extends State<EditProfilPage> {
     );
   }
 
+  // ── Save Profil ───────────────────────────────────────────────────────────
   Future<void> _submitSave() async {
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
 
-    final prodiJurusan = _prodiJurusanController.text.trim();
-    String newProdi = _programStudi;
-    String newJurusan = _jurusan;
-    if (prodiJurusan.isNotEmpty && prodiJurusan != '-') {
-      if (prodiJurusan.contains(' - ')) {
-        final parts = prodiJurusan.split(' - ');
-        newProdi = parts[0].trim();
-        newJurusan = parts[1].trim();
-      } else if (prodiJurusan.contains(' • ')) {
-        final parts = prodiJurusan.split(' • ');
-        newProdi = parts[0].trim();
-        newJurusan = parts[1].trim();
-      } else {
-        newProdi = prodiJurusan;
-        newJurusan = prodiJurusan;
-      }
-    }
-
     final waNumber = _waController.text.trim();
     final updated = {
-      'nama': _namaController.text.trim().isNotEmpty ? _namaController.text.trim() : '-',
+      'nama': _namaController.text.trim().isNotEmpty
+          ? _namaController.text.trim()
+          : '-',
       'nim': _nim,
-      'jurusan': newJurusan,
-      'program_studi': newProdi,
+      'program_studi': _selectedProdi?.nama ?? '-',
+      'prodi_id': _selectedProdi?.id,
       'email': _email,
       'no_hp': waNumber.isNotEmpty ? '+62 $waNumber' : '-',
       'id_line': _lineController.text.trim(),
-      'foto_profil': FotoProfilService.instance.fotoNotifier.value != null ? 'custom_avatar' : null,
+      'foto_profil':
+          FotoProfilService.instance.fotoNotifier.value != null
+              ? 'custom_avatar'
+              : null,
     };
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('nama_$_userId', updated['nama']!);
-      await prefs.setString('no_hp_$_userId', updated['no_hp']!);
+      await prefs.setString('nama_$_userId', updated['nama'] as String);
+      await prefs.setString('no_hp_$_userId', updated['no_hp'] as String);
       await SessionService.instance.saveAcademicData(
         userId: _userId,
         email: _email != '-' ? _email : null,
         nim: _nim != '-' ? _nim : null,
-        prodi: newProdi,
-        jurusan: newJurusan,
+        prodi: _selectedProdi?.nama,
+        jurusan: _selectedProdi?.nama,
       );
       await SessionService.instance.updateUserData(updated);
 
       if (widget.onSaveProfil != null) {
         await widget.onSaveProfil!(updated);
       } else {
-        await Future.delayed(const Duration(milliseconds: 500));
+        final token = SessionService.instance.accessToken;
+        final baseUrl = AuthService.lastBaseUrl;
+        if (token != null &&
+            token.isNotEmpty &&
+            baseUrl != null &&
+            baseUrl.isNotEmpty) {
+          final authService = AuthService(baseUrl: baseUrl);
+          try {
+            await authService.updateProfil(
+              accessToken: token,
+              nama: updated['nama'] as String?,
+              noHp: updated['no_hp'] as String?,
+              prodiId: _selectedProdi?.id,
+            );
+          } finally {
+            authService.close();
+          }
+        }
       }
 
       if (!mounted) return;
@@ -223,6 +300,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
     }
   }
 
+  // ── Build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -235,10 +313,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
         centerTitle: true,
         leading: IconButton(
           tooltip: 'Kembali',
-          icon: const Icon(
-            Icons.arrow_back_rounded,
-            color: Color(0xFF111C2D),
-          ),
+          icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF111C2D)),
           onPressed: () => Navigator.maybePop(context),
         ),
         title: const Text(
@@ -251,10 +326,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
         ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
-          child: Container(
-            color: const Color(0xFFEDF2F7),
-            height: 1,
-          ),
+          child: Container(color: const Color(0xFFEDF2F7), height: 1),
         ),
       ),
       body: SafeArea(
@@ -271,7 +343,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
                 _buildAvatarSection(),
                 const SizedBox(height: 20),
 
-                // Bagian Data Akademik Terverifikasi
+                // Bagian Data Akademik
                 _buildDataAkademikSection(),
                 const SizedBox(height: 20),
 
@@ -293,6 +365,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
     );
   }
 
+  // ── Avatar Section ────────────────────────────────────────────────────────
   Widget _buildAvatarSection() {
     return ValueListenableBuilder<Uint8List?>(
       valueListenable: FotoProfilService.instance.fotoNotifier,
@@ -415,21 +488,17 @@ class _EditProfilPageState extends State<EditProfilPage> {
     );
   }
 
+  // ── Data Akademik Section ─────────────────────────────────────────────────
   Widget _buildDataAkademikSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header Row
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Row(
               children: [
-                Icon(
-                  Icons.school_outlined,
-                  size: 18,
-                  color: Color(0xFF0D5BB5),
-                ),
+                Icon(Icons.school_outlined, size: 18, color: Color(0xFF0D5BB5)),
                 SizedBox(width: 6),
                 Text(
                   'Data Akademik\nTerverifikasi',
@@ -443,7 +512,8 @@ class _EditProfilPageState extends State<EditProfilPage> {
               ],
             ),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: const Color(0xFFEFF4FE),
                 borderRadius: BorderRadius.circular(20),
@@ -451,14 +521,11 @@ class _EditProfilPageState extends State<EditProfilPage> {
               ),
               child: const Row(
                 children: [
-                  Icon(
-                    Icons.lock_rounded,
-                    size: 12,
-                    color: Color(0xFF1D4ED8),
-                  ),
+                  Icon(Icons.verified_rounded,
+                      size: 12, color: Color(0xFF1D4ED8)),
                   SizedBox(width: 4),
                   Text(
-                    'Tersinkronisasi',
+                    'Dapat Diubah',
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
@@ -472,7 +539,6 @@ class _EditProfilPageState extends State<EditProfilPage> {
         ),
         const SizedBox(height: 10),
 
-        // Kartu Data Terkunci (Read-Only)
         Container(
           decoration: BoxDecoration(
             color: Colors.white,
@@ -489,7 +555,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. NIM
+              // 1. NIM (terkunci)
               _buildLockedField(
                 label: 'Nomor Induk Mahasiswa (NIM)',
                 value: _nim,
@@ -497,62 +563,11 @@ class _EditProfilPageState extends State<EditProfilPage> {
               ),
               const SizedBox(height: 14),
 
-              // 2. Jurusan & Prodi
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Jurusan & Program Studi',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF475569),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEFF4FE),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFD6E4FF)),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _prodiJurusanController,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF111C2D),
-                            ),
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              border: InputBorder.none,
-                              hintText: 'Contoh: D3 Teknik Telekomunikasi - Teknik Elektro',
-                              hintStyle: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFF94A3B8),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const Icon(
-                          Icons.edit_outlined,
-                          size: 14,
-                          color: Color(0xFF94A3B8),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              // 2. Program Studi (dropdown)
+              _buildProdiDropdown(),
               const SizedBox(height: 14),
 
-              // 3. Email Institusi
+              // 3. Email Institusi (terkunci)
               _buildLockedField(
                 label: 'Email Institusi Polines',
                 value: _email,
@@ -564,6 +579,157 @@ class _EditProfilPageState extends State<EditProfilPage> {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProdiDropdown() {
+    final hasValue = _selectedProdi != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            RichText(
+              text: const TextSpan(
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF475569),
+                ),
+                children: [
+                  TextSpan(text: 'Program Studi '),
+                  TextSpan(
+                    text: '*',
+                    style: TextStyle(color: Color(0xFFEF520A)),
+                  ),
+                ],
+              ),
+            ),
+            if (_prodiLoading)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  color: Color(0xFF0D5BB5),
+                ),
+              )
+            else if (_prodiError != null)
+              GestureDetector(
+                onTap: _loadProdiList,
+                child: const Row(
+                  children: [
+                    Icon(Icons.refresh_rounded,
+                        size: 13, color: Color(0xFFEF520A)),
+                    SizedBox(width: 3),
+                    Text(
+                      'Muat ulang',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFFEF520A),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        FormField<ProdiItem>(
+          key: ValueKey(_selectedProdi?.id),
+          initialValue: _selectedProdi,
+          validator: (_) {
+            if (_selectedProdi == null) {
+              return 'Program studi wajib dipilih.';
+            }
+            return null;
+          },
+          builder: (state) {
+            final hasError = state.hasError;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkWell(
+                  onTap: _prodiLoading ? null : _openProdiPicker,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF4FE),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: hasError
+                            ? const Color(0xFFEF520A)
+                            : const Color(0xFFD6E4FF),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.account_tree_outlined,
+                          color: Color(0xFF64748B),
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _prodiLoading
+                              ? const Text(
+                                  'Memuat daftar program studi...',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF94A3B8),
+                                  ),
+                                )
+                              : Text(
+                                  hasValue
+                                      ? _selectedProdi!.nama
+                                      : (_prodiError ?? 'Pilih Program Studi'),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: hasValue
+                                        ? FontWeight.w700
+                                        : FontWeight.normal,
+                                    color: hasValue
+                                        ? const Color(0xFF111C2D)
+                                        : (_prodiError != null
+                                            ? const Color(0xFFEF520A)
+                                            : const Color(0xFF94A3B8)),
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: Color(0xFF64748B),
+                          size: 20,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (hasError)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, top: 5),
+                    child: Text(
+                      state.errorText ?? '',
+                      style: const TextStyle(
+                        color: Color(0xFFEF520A),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -646,17 +812,14 @@ class _EditProfilPageState extends State<EditProfilPage> {
     );
   }
 
+  // ── Kontak Section ────────────────────────────────────────────────────────
   Widget _buildInformasiKontakSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Row(
           children: [
-            Icon(
-              Icons.badge_outlined,
-              size: 18,
-              color: Color(0xFF0D5BB5),
-            ),
+            Icon(Icons.badge_outlined, size: 18, color: Color(0xFF0D5BB5)),
             SizedBox(width: 6),
             Text(
               'Informasi Kontak & Diri',
@@ -686,7 +849,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Nama Lengkap (Sesuai KTM)
+              // 1. Nama Lengkap
               RichText(
                 text: const TextSpan(
                   style: TextStyle(
@@ -711,9 +874,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
                   fontWeight: FontWeight.w700,
                   color: Color(0xFF111C2D),
                 ),
-                decoration: _fieldDecoration(
-                  hintText: 'Nama Lengkap Mahasiswa',
-                ),
+                decoration: _fieldDecoration(hintText: 'Nama Lengkap Mahasiswa'),
                 validator: (val) {
                   if ((val ?? '').trim().isEmpty) {
                     return 'Nama lengkap wajib diisi.';
@@ -723,7 +884,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
               ),
               const SizedBox(height: 14),
 
-              // 2. Nomor WhatsApp Aktif
+              // 2. Nomor WhatsApp
               const Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -814,15 +975,12 @@ class _EditProfilPageState extends State<EditProfilPage> {
               const SizedBox(height: 5),
               const Row(
                 children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: 13,
-                    color: Color(0xFF15558E),
-                  ),
+                  Icon(Icons.info_outline_rounded,
+                      size: 13, color: Color(0xFF15558E)),
                   SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      'Digunakan untuk notifikasi jatuh tempo, konfirmasi verifikasi, dan serah terima alat UKM.',
+                      'Pastikan nomor WhatsApp aktif dan dapat menerima pesan. Nomor ini akan digunakan untuk dihubungi admin ukm.',
                       style: TextStyle(
                         fontSize: 10.5,
                         color: Color(0xFF64748B),
@@ -833,40 +991,6 @@ class _EditProfilPageState extends State<EditProfilPage> {
                 ],
               ),
               const SizedBox(height: 14),
-
-              // 3. ID Line / Kontak Alternatif
-              const Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'ID Line / Kontak Alternatif',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF475569),
-                    ),
-                  ),
-                  Text(
-                    'Opsional',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF94A3B8),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              TextFormField(
-                controller: _lineController,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF111C2D),
-                ),
-                decoration: _fieldDecoration(
-                  hintText: '@username',
-                ),
-              ),
             ],
           ),
         ),
@@ -874,6 +998,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
     );
   }
 
+  // ── Input Decoration ──────────────────────────────────────────────────────
   InputDecoration _fieldDecoration({required String hintText}) {
     return InputDecoration(
       isDense: true,
@@ -881,7 +1006,8 @@ class _EditProfilPageState extends State<EditProfilPage> {
       fillColor: const Color(0xFFEFF4FE),
       hintText: hintText,
       hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      contentPadding:
+          const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
         borderSide: const BorderSide(color: Color(0xFFD6E4FF)),
@@ -901,6 +1027,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
     );
   }
 
+  // ── Buttons ───────────────────────────────────────────────────────────────
   Widget _buildSaveButton() {
     return Container(
       height: 48,
@@ -972,6 +1099,268 @@ class _EditProfilPageState extends State<EditProfilPage> {
             color: Color(0xFF1E293B),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ── Prodi Picker Modal ────────────────────────────────────────────────────────
+class _EditProdiPickerModal extends StatefulWidget {
+  const _EditProdiPickerModal({
+    required this.prodiList,
+    required this.selectedProdi,
+    required this.isLoading,
+    this.errorMessage,
+    required this.onRetry,
+  });
+
+  final List<ProdiItem> prodiList;
+  final ProdiItem? selectedProdi;
+  final bool isLoading;
+  final String? errorMessage;
+  final VoidCallback onRetry;
+
+  @override
+  State<_EditProdiPickerModal> createState() => _EditProdiPickerModalState();
+}
+
+class _EditProdiPickerModalState extends State<_EditProdiPickerModal> {
+  final TextEditingController _searchC = TextEditingController();
+  String _keyword = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _searchC.addListener(() {
+      setState(() {
+        _keyword = _searchC.text.trim().toLowerCase();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchC.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = widget.prodiList.where((p) {
+      if (_keyword.isEmpty) return true;
+      return p.nama.toLowerCase().contains(_keyword);
+    }).toList();
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.75,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          // Drag handle
+          const SizedBox(height: 12),
+          Container(
+            width: 44,
+            height: 4,
+            decoration: BoxDecoration(
+              color: const Color(0xFFD9DDE5),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Header
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Pilih Program Studi',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF111C2D),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 22),
+                  color: const Color(0xFF64748B),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // Search Field
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: TextField(
+              controller: _searchC,
+              autofocus: false,
+              style: const TextStyle(fontSize: 13.5, color: Color(0xFF111C2D)),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: const Color(0xFFEFF4FE),
+                hintText: 'Cari program studi...',
+                hintStyle: const TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontSize: 13.5,
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  size: 20,
+                  color: Color(0xFF64748B),
+                ),
+                suffixIcon: _keyword.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear_rounded, size: 18),
+                        color: const Color(0xFF64748B),
+                        onPressed: () => _searchC.clear(),
+                      )
+                    : null,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: Color(0xFFD6E4FF)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(
+                    color: Color(0xFF0D5BB5),
+                    width: 1.4,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: Color(0xFFEDF2F7)),
+
+          // List konten
+          Expanded(
+            child: Builder(
+              builder: (context) {
+                if (widget.isLoading) {
+                  return const Center(
+                    child: CircularProgressIndicator(
+                      color: Color(0xFF0D5BB5),
+                    ),
+                  );
+                }
+
+                if (widget.errorMessage != null && widget.prodiList.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            size: 40,
+                            color: Color(0xFFEF520A),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            widget.errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF334155),
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          OutlinedButton.icon(
+                            onPressed: widget.onRetry,
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('Coba Lagi'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                if (filtered.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.search_off_rounded,
+                            size: 44,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            _keyword.isEmpty
+                                ? 'Belum ada data program studi.'
+                                : 'Tidak ada prodi yang cocok dengan "$_keyword".',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF94A3B8),
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                return ListView.separated(
+                  itemCount: filtered.length,
+                  separatorBuilder: (context, index) => const Divider(
+                    height: 1,
+                    indent: 20,
+                    endIndent: 20,
+                    color: Color(0xFFEDF2F7),
+                  ),
+                  itemBuilder: (context, index) {
+                    final item = filtered[index];
+                    final isSelected = widget.selectedProdi?.id == item.id;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
+                      ),
+                      title: Text(
+                        item.nama,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          color: isSelected
+                              ? const Color(0xFF0D5BB5)
+                              : const Color(0xFF111C2D),
+                        ),
+                      ),
+                      trailing: isSelected
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: Color(0xFF0D5BB5),
+                              size: 22,
+                            )
+                          : null,
+                      onTap: () => Navigator.pop(context, item),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

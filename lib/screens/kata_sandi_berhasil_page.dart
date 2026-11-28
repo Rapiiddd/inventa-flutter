@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import '../services/session_service.dart';
+
 /// Halaman konfirmasi sukses setelah kata sandi berhasil diperbarui.
 /// Menampilkan kanvas animasi partikel selebrasi konfeti interaktif,
 /// rincian log keamanan sesi akun, serta tombol kembali ke halaman login.
@@ -26,7 +28,11 @@ class _KataSandiBerhasilPageState extends State<KataSandiBerhasilPage>
       widget.user?['nama']?.toString() ?? 'Achmad Hanafi Vega S.';
   String get _nim => widget.user?['nim']?.toString() ?? '3.34.21.1.01';
   String get _noHp =>
-      widget.user?['no_hp']?.toString() ?? '+62 813-2549-8810';
+      widget.user?['no_hp']?.toString() ??
+      widget.user?['phone']?.toString() ??
+      widget.user?['no_telp']?.toString() ??
+      widget.user?['telepon']?.toString() ??
+      '-';
 
   @override
   void initState() {
@@ -74,20 +80,19 @@ class _KataSandiBerhasilPageState extends State<KataSandiBerhasilPage>
 
   String _maskPhoneNumber(String raw) {
     final clean = raw.trim();
-    if (clean.length < 8) return clean;
-    // Format standar: WhatsApp +62 812-****-8821
-    if (clean.startsWith('+62')) {
-      final parts = clean.split(' ');
-      if (parts.length >= 2) {
-        final number = parts[1];
-        final segments = number.split('-');
-        if (segments.length >= 3) {
-          return 'WhatsApp +62 ${segments[0]}-****-${segments[2]}';
-        }
-      }
-      return 'WhatsApp +62 812-****-8821';
+    if (clean.isEmpty || clean == '-') return '-';
+
+    var digits = clean.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('62')) {
+      digits = digits.substring(2);
+    } else if (digits.startsWith('0')) {
+      digits = digits.substring(1);
     }
-    return 'WhatsApp +62 812-****-8821';
+
+    if (digits.length < 7) return 'WhatsApp $clean';
+    final prefix = digits.substring(0, 3);
+    final suffix = digits.substring(digits.length - 4);
+    return 'WhatsApp +62 $prefix-****-$suffix';
   }
 
   @override
@@ -285,38 +290,28 @@ class _KataSandiBerhasilPageState extends State<KataSandiBerhasilPage>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.shield_outlined,
-                    size: 16,
-                    color: Color(0xFF0D5BB5),
-                  ),
-                  SizedBox(width: 6),
-                  Text(
-                    'RINCIAN KEAMANAN AKUN',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
+              const Expanded(
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.shield_outlined,
+                      size: 16,
                       color: Color(0xFF0D5BB5),
-                      letterSpacing: 0.5,
                     ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF4FE),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text(
-                  'Log #SEC-4891',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF1D4ED8),
-                  ),
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'RINCIAN KEAMANAN AKUN',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0D5BB5),
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -465,8 +460,11 @@ class _KataSandiBerhasilPageState extends State<KataSandiBerhasilPage>
             borderRadius: BorderRadius.circular(14),
           ),
         ),
-        onPressed: () {
-          Navigator.popUntil(context, (route) => route.isFirst);
+        onPressed: () async {
+          await SessionService.instance.clear();
+          if (context.mounted) {
+            Navigator.popUntil(context, (route) => route.isFirst);
+          }
         },
         child: const Row(
           mainAxisAlignment: MainAxisAlignment.center,

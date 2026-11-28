@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/auth_service.dart';
 import '../services/foto_profil_service.dart';
+import '../services/katalog_service.dart';
 import '../services/session_service.dart';
 import 'edit_profil_page.dart';
 import 'ganti_kata_sandi_page.dart';
@@ -34,7 +35,7 @@ class ProfilPage extends StatefulWidget {
 
 class _ProfilPageState extends State<ProfilPage> {
   late Map<String, dynamic> _userData;
-  bool _notifikasiPengembalian = true;
+  String _passwordUpdatedLabel = '3 bulan lalu';
   Uint8List? _fotoKtmBytes;
 
   // ── Foto Profil (terpisah dari foto KTM) ─────────────────────────────────
@@ -55,6 +56,92 @@ class _ProfilPageState extends State<ProfilPage> {
     _loadAcademicFromPrefs();
     _loadFotoKtm();
     _loadFotoProfil();
+    _loadPasswordUpdatedAt();
+    _loadStatistikPeminjaman();
+  }
+
+  Future<void> _loadPasswordUpdatedAt() async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawById = prefs.getString('password_updated_at_$_userId');
+    final email = widget.user?['email']?.toString().trim().toLowerCase() ?? '';
+    final rawByEmail = email.isNotEmpty
+        ? prefs.getString('password_updated_at_email_$email')
+        : null;
+
+    final dtById = rawById != null ? DateTime.tryParse(rawById) : null;
+    final dtByEmail = rawByEmail != null ? DateTime.tryParse(rawByEmail) : null;
+
+    DateTime? updatedAt;
+    if (dtById != null && dtByEmail != null) {
+      updatedAt = dtById.isAfter(dtByEmail) ? dtById : dtByEmail;
+    } else {
+      updatedAt = dtById ?? dtByEmail;
+    }
+    if (updatedAt == null) return;
+
+    final diff = DateTime.now().difference(updatedAt);
+    final String label;
+    if (diff.inMinutes < 1) {
+      label = 'baru saja';
+    } else if (diff.inHours < 1) {
+      label = '${diff.inMinutes} menit lalu';
+    } else if (diff.inDays < 1) {
+      label = '${diff.inHours} jam lalu';
+    } else if (diff.inDays < 30) {
+      label = '${diff.inDays} hari lalu';
+    } else {
+      label = '${(diff.inDays / 30).floor()} bulan lalu';
+    }
+
+    if (mounted) {
+      setState(() {
+        _passwordUpdatedLabel = label;
+      });
+    }
+  }
+
+  Future<void> _loadStatistikPeminjaman() async {
+    final katalogService = KatalogService();
+    try {
+      final list = await katalogService.getRiwayatPeminjaman();
+      final totalPinjam = list.length;
+
+      int selesaiCount = 0;
+      int terlambatCount = 0;
+      int totalDenda = 0;
+
+      for (final item in list) {
+        final status = (item['status'] ?? '').toString().toLowerCase();
+        if (status.contains('terlambat')) {
+          selesaiCount++;
+          terlambatCount++;
+        } else if (status.contains('kembali') || status.contains('selesai')) {
+          selesaiCount++;
+        }
+
+        final rawDenda = item['denda'];
+        if (rawDenda != null) {
+          final parsed = num.tryParse(rawDenda.toString()) ?? 0;
+          totalDenda += parsed.toInt();
+        }
+      }
+
+      final tepatWaktu = selesaiCount == 0
+          ? '100%'
+          : '${(((selesaiCount - terlambatCount) / selesaiCount) * 100).round()}%';
+
+      if (mounted) {
+        setState(() {
+          _userData['total_pinjam'] = totalPinjam;
+          _userData['tepat_waktu'] = tepatWaktu;
+          _userData['bebas_denda'] = 'Rp $totalDenda';
+        });
+      }
+    } catch (_) {
+      // Abaikan jika gagal memuat statistik peminjaman
+    } finally {
+      katalogService.close();
+    }
   }
 
   void _initUserData() {
@@ -81,7 +168,7 @@ class _ProfilPageState extends State<ProfilPage> {
       'foto_ktm': (rawFotoKtm != null && rawFotoKtm.trim().isNotEmpty && rawFotoKtm != '-') ? rawFotoKtm.trim() : null,
       // Kolom foto_profil dari tabel pengguna (terpisah dari foto_ktm)
       'foto_profil': (rawFotoProfil != null && rawFotoProfil.trim().isNotEmpty && rawFotoProfil != '-') ? rawFotoProfil.trim() : null,
-      'total_pinjam': user['total_pinjam'] ?? 14,
+      'total_pinjam': user['total_pinjam'] ?? 0,
       'tepat_waktu': user['tepat_waktu'] ?? '100%',
       'bebas_denda': user['bebas_denda'] ?? 'Rp 0',
     };
@@ -1335,9 +1422,9 @@ class _ProfilPageState extends State<ProfilPage> {
               _buildSettingItem(
                 icon: Icons.history_rounded,
                 title: 'Ganti Kata Sandi',
-                subtitle: 'Terakhir diperbarui 3 bulan lalu',
-                onTap: () {
-                  Navigator.push(
+                subtitle: 'Terakhir diperbarui $_passwordUpdatedLabel',
+                onTap: () async {
+                  await Navigator.push(
                     context,
                     MaterialPageRoute(
                       builder: (context) => GantiKataSandiPage(
@@ -1346,6 +1433,7 @@ class _ProfilPageState extends State<ProfilPage> {
                       ),
                     ),
                   );
+                  _loadPasswordUpdatedAt();
                 },
               ),
               const Divider(height: 1, indent: 56, color: Color(0xFFF2F4F7)),
@@ -1371,33 +1459,6 @@ class _ProfilPageState extends State<ProfilPage> {
                     ),
                   );
                 },
-              ),
-              const Divider(height: 1, indent: 56, color: Color(0xFFF2F4F7)),
-
-              // Notifikasi Pengembalian
-              _buildSettingItem(
-                icon: Icons.notifications_active_outlined,
-                title: 'Notifikasi Pengembalian',
-                subtitle: 'Push Alert & Pesan WhatsApp H-1',
-                trailing: Switch(
-                  value: _notifikasiPengembalian,
-                  activeThumbColor: const Color(0xFF004AA0),
-                  onChanged: (val) {
-                    setState(() {
-                      _notifikasiPengembalian = val;
-                    });
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          val
-                              ? 'Notifikasi pengembalian diaktifkan.'
-                              : 'Notifikasi pengembalian dinonaktifkan.',
-                        ),
-                        duration: const Duration(seconds: 1),
-                      ),
-                    );
-                  },
-                ),
               ),
             ],
           ),

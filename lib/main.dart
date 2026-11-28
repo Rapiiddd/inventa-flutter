@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'screens/forgot_password.dart';
 import 'screens/katalog_page.dart';
@@ -10,7 +11,7 @@ import 'services/auth_service.dart';
 import 'services/session_service.dart';
 
 // final _authService = AuthService(baseUrl: 'http://127.0.0.1:8000/api');
-final _authService = AuthService(baseUrl: 'http://127.0.0.1:8000/api');
+final _authService = AuthService(baseUrl: 'http://192.168.1.15:8000/api');
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -134,39 +135,24 @@ class _InventaHome extends StatelessWidget {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) => ForgotPasswordPage(
-                  onBackToLogin: () => Navigator.pop(context),
+                builder: (ctx) => ForgotPasswordPage(
+                  onBackToLogin: () => Navigator.pop(ctx),
                   onSubmit: (email) async {
-                    await Future.delayed(const Duration(milliseconds: 500));
-                    return null;
+                    try {
+                      await _authService.forgotPassword(email: email);
+                      final prefs = await SharedPreferences.getInstance();
+                      await prefs.setString(
+                        'password_updated_at_email_${email.trim().toLowerCase()}',
+                        DateTime.now().toIso8601String(),
+                      );
+                      return null;
+                    } on AuthException catch (e) {
+                      return e.message;
+                    }
                   },
                   onCodeSent: (email) {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => OtpPage(
-                          email: email,
-                          onVerify: (code) async {
-                            await Future.delayed(const Duration(milliseconds: 500));
-                            return true;
-                          },
-                          onResend: () async {
-                            await Future.delayed(const Duration(milliseconds: 500));
-                            return null;
-                          },
-                          onVerified: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Verifikasi berhasil! Kata sandi baru telah diproses.',
-                                ),
-                              ),
-                            );
-                            Navigator.popUntil(context, (route) => route.isFirst);
-                          },
-                        ),
-                      ),
-                    );
+                    Navigator.pop(ctx);
+                    showForgotPasswordSuccessDialog(context, email);
                   },
                 ),
               ),

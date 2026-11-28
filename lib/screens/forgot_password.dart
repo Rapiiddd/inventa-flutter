@@ -2,12 +2,108 @@ import 'package:flutter/material.dart';
 
 import '../widgets/inventa_widgets.dart';
 
+Future<void> showForgotPasswordSuccessDialog(
+  BuildContext context,
+  String email,
+) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    builder: (dialogCtx) => Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: InventaColors.tint,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.mark_email_read_rounded,
+                color: InventaColors.primary,
+                size: 36,
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Password Baru Terkirim',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: InventaColors.textDark,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 10),
+            RichText(
+              textAlign: TextAlign.center,
+              text: TextSpan(
+                style: const TextStyle(
+                  color: InventaColors.textMuted,
+                  fontSize: 13.5,
+                  height: 1.5,
+                ),
+                children: [
+                  const TextSpan(text: 'Password baru telah dikirim ke '),
+                  TextSpan(
+                    text: email,
+                    style: const TextStyle(
+                      color: InventaColors.textDark,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const TextSpan(
+                    text:
+                        '. Silakan cek kotak masuk atau folder spam jika email tidak muncul.',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: InventaColors.primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: const Text(
+                  'Mengerti',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class ForgotPasswordPage extends StatefulWidget {
   const ForgotPasswordPage({
     super.key,
     required this.onCodeSent,
     required this.onBackToLogin,
     this.onSubmit,
+    this.initialEmail,
   });
 
   /// Dipanggil setelah [onSubmit] sukses; membawa email untuk halaman OTP.
@@ -16,6 +112,7 @@ class ForgotPasswordPage extends StatefulWidget {
 
   /// Return null jika sukses, atau pesan error. Biarkan null saat UI saja.
   final Future<String?> Function(String email)? onSubmit;
+  final String? initialEmail;
 
   @override
   State<ForgotPasswordPage> createState() => _ForgotPasswordPageState();
@@ -26,11 +123,14 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   final _emailC = TextEditingController();
   bool _isLoading = false;
 
-  bool get _emailOk => isPolinesEmail(_emailC.text);
+  bool get _emailOk => isMhsPolinesEmail(_emailC.text);
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialEmail != null && widget.initialEmail!.isNotEmpty) {
+      _emailC.text = widget.initialEmail!;
+    }
     _emailC.addListener(() => setState(() {}));
   }
 
@@ -77,8 +177,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   @override
   Widget build(BuildContext context) {
     final subtitle = _emailOk
-        ? 'Kode 6 digit akan dikirim ke email ${maskEmail(_emailC.text.trim().toLowerCase())}'
-        : 'Kode 6 digit akan dikirim ke email Polines Anda.';
+        ? 'Password baru akan dikirim ke email ${maskEmail(_emailC.text.trim().toLowerCase())}'
+        : 'Password baru akan dikirim ke email mahasiswa Anda.';
 
     return Scaffold(
       backgroundColor: InventaColors.background,
@@ -153,7 +253,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Masukkan Email resmi Polines yang terdaftar untuk menerima kode verifikasi pemulihan kata sandi.',
+                      'Masukkan email mahasiswa @mhs.polines.ac.id yang terdaftar untuk reset password.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: InventaColors.textMuted,
@@ -165,19 +265,29 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                 ),
               ),
               const SizedBox(height: 24),
-              const FieldLabel('Email Kampus', isRequired: true),
+              const FieldLabel('Email Mahasiswa', isRequired: true),
               const SizedBox(height: 9),
               TextFormField(
                 controller: _emailC,
+                readOnly: widget.initialEmail != null &&
+                    widget.initialEmail!.isNotEmpty,
+                style: (widget.initialEmail != null &&
+                        widget.initialEmail!.isNotEmpty)
+                    ? const TextStyle(color: Color(0xFF64748B))
+                    : null,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.done,
                 autofillHints: const [AutofillHints.email],
                 autocorrect: false,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 onFieldSubmitted: (_) => _submit(),
                 decoration: inventaInputDecoration(
-                  hintText: 'nama@polines.ac.id',
+                  hintText: 'nama@mhs.polines.ac.id',
                   prefixIcon: Icons.badge_outlined,
-                  fillColor: Colors.white,
+                  fillColor: (widget.initialEmail != null &&
+                          widget.initialEmail!.isNotEmpty)
+                      ? const Color(0xFFE2E8F0)
+                      : Colors.white,
                   borderColor: const Color(0xFFE3E6F2),
                   suffixIcon: _emailOk
                       ? const Icon(
@@ -192,8 +302,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                   if (!isValidEmail(s)) {
                     return 'Masukkan alamat email yang valid.';
                   }
-                  if (!isPolinesEmail(s)) {
-                    return 'Gunakan email resmi @polines.ac.id.';
+                  if (!isMhsPolinesEmail(s)) {
+                    return 'Gunakan email mahasiswa @mhs.polines.ac.id.';
                   }
                   return null;
                 },
@@ -210,7 +320,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       ),
                       SizedBox(width: 6),
                       Text(
-                        'Akun Mahasiswa Terverifikasi',
+                        'Format email mahasiswa valid',
                         style: TextStyle(
                           color: InventaColors.success,
                           fontSize: 11.5,
@@ -294,7 +404,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               ),
               const SizedBox(height: 24),
               GradientButton(
-                label: 'Kirim Kode Verifikasi',
+                label: 'Kirim Password Baru',
                 trailingIcon: Icons.arrow_forward_rounded,
                 isLoading: _isLoading,
                 onPressed: _submit,
