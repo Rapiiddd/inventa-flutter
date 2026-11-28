@@ -556,7 +556,7 @@ class _ProfilPageState extends State<ProfilPage> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            'STATUS: MAHASISWA AKTIF T.A. 2026/2027',
+                            'STATUS: MAHASISWA AKTIF',
                             style: GoogleFonts.plusJakartaSans(
                               color: Colors.white,
                               fontSize: 10.5,
