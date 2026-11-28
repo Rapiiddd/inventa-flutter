@@ -782,6 +782,115 @@ class _RiwayatPageState extends State<RiwayatPage> {
     );
   }
 
+  Widget _buildSummaryStats() {
+    int aktifCount = 0;
+    int selesaiCount = 0;
+    int terlambatCount = 0;
+
+    for (final item in _riwayatList) {
+      final cat = _resolveStatusInfo(item['status']?.toString()).category;
+      if (cat == RiwayatStatusCategory.terlambat) {
+        terlambatCount++;
+      } else if (cat == RiwayatStatusCategory.sudahDikembalikan ||
+          cat == RiwayatStatusCategory.ditolak ||
+          cat == RiwayatStatusCategory.dibatalkan) {
+        selesaiCount++;
+      } else if (cat == RiwayatStatusCategory.menungguPersetujuan ||
+          cat == RiwayatStatusCategory.disetujuiSiapDiambil ||
+          cat == RiwayatStatusCategory.sedangDipinjam ||
+          cat == RiwayatStatusCategory.menungguPengembalian) {
+        aktifCount++;
+      }
+    }
+
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildStatCard(
+              label: 'PEMINJAMAN AKTIF',
+              count: aktifCount,
+              labelColor: const Color(0xFFE58A00),
+              valueColor: const Color(0xFFE58A00),
+              onTap: () => setState(() => _selectedFilter = 'Aktif'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _buildStatCard(
+              label: 'SELESAI',
+              count: selesaiCount,
+              labelColor: const Color(0xFF08745A),
+              valueColor: const Color(0xFF08745A),
+              onTap: () => setState(() => _selectedFilter = 'Selesai'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _buildStatCard(
+              label: 'TERLAMBAT',
+              count: terlambatCount,
+              labelColor: const Color(0xFFD92D20),
+              valueColor: const Color(0xFF111C2D),
+              onTap: () => setState(() => _selectedFilter = 'Terlambat'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatCard({
+    required String label,
+    required int count,
+    required Color labelColor,
+    required Color valueColor,
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFF),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE8EEF8)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: labelColor,
+                letterSpacing: 0.3,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: valueColor,
+                height: 1.1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildFilterChips() {
     return Container(
       width: double.infinity,
@@ -920,6 +1029,7 @@ class _RiwayatPageState extends State<RiwayatPage> {
 
     return Column(
       children: [
+        _buildSummaryStats(),
         _buildFilterChips(),
         const Divider(height: 1, thickness: 1, color: Color(0xFFEDF2F7)),
         Expanded(
