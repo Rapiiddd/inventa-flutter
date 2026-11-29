@@ -115,6 +115,7 @@ class AuthService {
   Future<AuthSession> login({
     required String email,
     required String password,
+    bool rememberMe = true,
   }) async {
     final uri = Uri.parse('$_baseUrl/login');
     late final http.Response response;
@@ -127,7 +128,12 @@ class AuthService {
               'Accept': 'application/json',
               'Content-Type': 'application/json',
             },
-            body: jsonEncode({'email': email, 'password': password, 'device_name': 'inventa-mobile'}),
+            body: jsonEncode({
+              'email': email,
+              'password': password,
+              'device_name': 'inventa-mobile',
+              'remember_me': rememberMe,
+            }),
           )
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
@@ -174,7 +180,11 @@ class AuthService {
             : <String, dynamic>{};
 
     final session = AuthSession(accessToken: token, user: user);
-    await SessionService.instance.saveSession(session);
+    await SessionService.instance.saveRememberPreference(
+      rememberMe: rememberMe,
+      email: email,
+    );
+    await SessionService.instance.saveSession(session, persist: rememberMe);
     return session;
   }
 

@@ -95,22 +95,25 @@ class _InventaHome extends StatelessWidget {
         return LoginPage(
           authService: _authService,
           onAuthenticated: (session) {
-            debugPrint('Login berhasil! Token autentikasi: ${session.accessToken}');
-            SessionService.instance.saveSession(session);
+            debugPrint(
+              'Login berhasil! Persistensi sesi: ${SessionService.instance.isPersistentSession}',
+            );
           },
           onLoginSuccess: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => KatalogPage(
-                  user: SessionService.instance.currentUser,
-                  authService: _authService,
-                  onLogout: () async {
-                    await SessionService.instance.clear();
-                  },
+            if (!SessionService.instance.hasSession) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => KatalogPage(
+                    user: SessionService.instance.currentUser,
+                    authService: _authService,
+                    onLogout: () async {
+                      await SessionService.instance.clear();
+                    },
+                  ),
                 ),
-              ),
-            );
+              );
+            }
           },
           onRegisterTap: () {
             Navigator.push(
