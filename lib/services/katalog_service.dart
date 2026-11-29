@@ -150,24 +150,52 @@ class KatalogService {
     required String tanggalPinjam,
     required String tanggalKembali,
     required String keperluan,
+    Uint8List? lampiranBytes,
+    String? lampiranFilename,
   }) async {
     final uri = Uri.parse('$_baseUrl/peminjaman');
     late final http.Response response;
 
     try {
-      response = await _client
-          .post(
-            uri,
-            headers: _buildHeaders(),
-            body: jsonEncode({
-              'alat_id': alatId,
-              'jumlah': jumlah,
-              'tanggal_pinjam': tanggalPinjam,
-              'tanggal_kembali': tanggalKembali,
-              'keperluan': keperluan,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
+      if (lampiranBytes != null && lampiranBytes.isNotEmpty) {
+        final request = http.MultipartRequest('POST', uri);
+        final token = SessionService.instance.accessToken;
+        request.headers['Accept'] = 'application/json';
+        if (token != null && token.isNotEmpty) {
+          request.headers['Authorization'] = 'Bearer $token';
+        }
+        request.fields['alat_id'] = alatId.toString();
+        request.fields['jumlah'] = jumlah.toString();
+        request.fields['tanggal_pinjam'] = tanggalPinjam;
+        request.fields['tanggal_kembali'] = tanggalKembali;
+        request.fields['keperluan'] = keperluan;
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'lampiran',
+            lampiranBytes,
+            filename: (lampiranFilename != null && lampiranFilename.isNotEmpty)
+                ? lampiranFilename
+                : 'surat_izin.jpg',
+          ),
+        );
+        final streamed =
+            await request.send().timeout(const Duration(seconds: 25));
+        response = await http.Response.fromStream(streamed);
+      } else {
+        response = await _client
+            .post(
+              uri,
+              headers: _buildHeaders(),
+              body: jsonEncode({
+                'alat_id': alatId,
+                'jumlah': jumlah,
+                'tanggal_pinjam': tanggalPinjam,
+                'tanggal_kembali': tanggalKembali,
+                'keperluan': keperluan,
+              }),
+            )
+            .timeout(const Duration(seconds: 15));
+      }
     } on TimeoutException {
       throw const AuthException('Server terlalu lama merespons. Coba lagi.');
     } on http.ClientException {
