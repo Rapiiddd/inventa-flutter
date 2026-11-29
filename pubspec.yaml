@@ -14,6 +14,8 @@ dependencies:
   http: ^1.2.2
   image_picker: ^1.2.4
   encrypted_shared_preferences: ^3.0.1
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:
