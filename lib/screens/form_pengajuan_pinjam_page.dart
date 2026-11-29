@@ -69,6 +69,7 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
 
   String? _spjName;
   String? _spjSize;
+  Uint8List? _spjBytes;
 
   bool get _hasSpj => _spjName != null;
   bool get _hasKtm => _fileName != null || _ktmBytes != null;
@@ -502,6 +503,7 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
       setState(() {
         _spjName = picked.name;
         _spjSize = _formatBytes(bytes.lengthInBytes);
+        _spjBytes = bytes;
       });
     } catch (e) {
       if (!mounted) return;
@@ -518,6 +520,7 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
     setState(() {
       _spjName = null;
       _spjSize = null;
+      _spjBytes = null;
     });
   }
 
@@ -546,6 +549,8 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
           tanggalPinjam: _formatApiDate(_pickupDate),
           tanggalKembali: _formatApiDate(_returnDate),
           keperluan: _alasanController.text.trim(),
+          lampiranBytes: _spjBytes,
+          lampiranFilename: _spjName,
         );
       }
 

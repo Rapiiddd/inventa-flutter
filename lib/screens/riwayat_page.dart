@@ -379,6 +379,20 @@ class _RiwayatPageState extends State<RiwayatPage> {
     }
   }
 
+  String _formatRupiah(int value) {
+    if (value <= 0) return '0';
+    final s = value.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      final revIdx = s.length - i;
+      buf.write(s[i]);
+      if (revIdx > 1 && revIdx % 3 == 1) {
+        buf.write('.');
+      }
+    }
+    return buf.toString();
+  }
+
   Widget _buildRiwayatCard(Map<String, dynamic> item) {
     final namaAlat = (item['nama_alat'] ?? 'Alat Inventaris').toString();
     final ukm = (item['ukm'] ?? 'UKM Polines').toString();
@@ -391,6 +405,11 @@ class _RiwayatPageState extends State<RiwayatPage> {
     final keperluan = (item['keperluan'] ?? '').toString();
     final catatanAdmin = (item['catatan_admin'] ?? '').toString().trim();
     final createdAt = (item['created_at'] ?? '').toString();
+    final rawTotalBiaya = item['total_biaya'] ?? 0;
+    final totalBiaya = (num.tryParse(rawTotalBiaya.toString()) ?? 0).round();
+    final statusPembayaran =
+        (item['status_pembayaran'] ?? (totalBiaya > 0 ? 'belum_bayar' : 'gratis'))
+            .toString();
     final statusCategory = _resolveStatusInfo(status).category;
     final showRejectedNotice = catatanAdmin.isNotEmpty &&
         (statusCategory == RiwayatStatusCategory.sedangDipinjam ||
@@ -531,6 +550,58 @@ class _RiwayatPageState extends State<RiwayatPage> {
                   color: Color(0xFF475569),
                   height: 1.35,
                 ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          if (totalBiaya > 0) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: statusPembayaran == 'lunas'
+                    ? const Color(0xFFECFDF5)
+                    : const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: statusPembayaran == 'lunas'
+                      ? const Color(0xFFA7F3D0)
+                      : const Color(0xFFFDE68A),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Biaya Sewa: Rp ${_formatRupiah(totalBiaya)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF111C2D),
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: statusPembayaran == 'lunas'
+                          ? const Color(0xFFD8F3EA)
+                          : const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      statusPembayaran == 'lunas' ? 'Lunas' : 'Belum Bayar',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: statusPembayaran == 'lunas'
+                            ? const Color(0xFF005A3C)
+                            : const Color(0xFF9D4300),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 10),

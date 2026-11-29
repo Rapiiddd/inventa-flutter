@@ -9,6 +9,7 @@ import 'screens/login_page.dart';
 import 'screens/otp_page.dart';
 import 'screens/register_page.dart';
 import 'services/auth_service.dart';
+import 'services/fcm_client_service.dart';
 import 'services/session_service.dart';
 
 /// Menentukan baseUrl API secara otomatis sesuai platform:
@@ -26,10 +27,13 @@ String _resolveBaseUrl() {
 }
 
 final _authService = AuthService(baseUrl: _resolveBaseUrl());
+final GlobalKey<ScaffoldMessengerState> _rootMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SessionService.instance.init();
+  await FcmClientService.instance.init(messengerKey: _rootMessengerKey);
   runApp(const InventaApp());
 }
 
@@ -40,6 +44,7 @@ class InventaApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'INVENTA',
+      scaffoldMessengerKey: _rootMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
