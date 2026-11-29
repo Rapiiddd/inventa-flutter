@@ -6,6 +6,7 @@ import '../services/katalog_service.dart';
 import '../widgets/inventa_widgets.dart';
 import 'detail_alat_page.dart';
 import 'form_pengajuan_pinjam_page.dart';
+import 'notifikasi_page.dart';
 import 'profil_page.dart';
 import 'riwayat_page.dart';
 
@@ -179,6 +180,18 @@ class _KatalogPageState extends State<KatalogPage> {
 
   List<Map<String, dynamic>> _kategoriList = [];
   List<AlatItem> _alatList = [];
+  int _unreadNotifCount = 0;
+
+  Future<void> _fetchUnreadNotif() async {
+    try {
+      final res = await _katalogService.getNotifikasi();
+      if (!mounted) return;
+      final unread = res['unread_count'] as int? ?? 0;
+      setState(() => _unreadNotifCount = unread);
+    } catch (_) {
+      // Abaikan error ringan badge notifikasi
+    }
+  }
 
   @override
   void initState() {
@@ -214,6 +227,7 @@ class _KatalogPageState extends State<KatalogPage> {
         _alatList = results[1].map((e) => AlatItem.fromApi(e)).toList();
         _isLoading = false;
       });
+      _fetchUnreadNotif();
     } catch (e) {
       if (!mounted) return;
       if (e is AuthException && e.message.contains('Sesi telah berakhir')) {
@@ -454,7 +468,22 @@ class _KatalogPageState extends State<KatalogPage> {
                           isEmbedded: true,
                           katalogService: _katalogService,
                         )
-                      : _buildPlaceholderTab(),
+                      : _currentTabIndex == 2
+                          ? NotifikasiPage(
+                              isEmbedded: true,
+                              katalogService: _katalogService,
+                              onUnreadChanged: (count) {
+                                if (mounted) {
+                                  setState(() => _unreadNotifCount = count);
+                                }
+                              },
+                              onOpenRiwayat: () {
+                                if (mounted) {
+                                  setState(() => _currentTabIndex = 1);
+                                }
+                              },
+                            )
+                          : _buildPlaceholderTab(),
             ),
           ],
         ),
@@ -539,28 +568,51 @@ class _KatalogPageState extends State<KatalogPage> {
 
           // Tombol Notifikasi / Aksi Header
           InkWell(
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Tidak ada pemberitahuan baru.'),
-                  duration: Duration(seconds: 2),
-                ),
-              );
-            },
+            onTap: () => setState(() => _currentTabIndex = 2),
             borderRadius: BorderRadius.circular(12),
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: const Icon(
-                Icons.notifications_none_rounded,
-                color: Color(0xFF424752),
-                size: 22,
-              ),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: const Icon(
+                    Icons.notifications_none_rounded,
+                    color: Color(0xFF424752),
+                    size: 22,
+                  ),
+                ),
+                if (_unreadNotifCount > 0)
+                  Positioned(
+                    top: -4,
+                    right: -4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFBA1A1A),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      constraints: const BoxConstraints(minWidth: 18),
+                      child: Text(
+                        _unreadNotifCount > 99
+                            ? '99+'
+                            : '$_unreadNotifCount',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
@@ -1517,25 +1569,36 @@ class _KatalogPageState extends State<KatalogPage> {
             setState(() => _currentTabIndex = index);
           }
         },
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home_rounded, color: Color(0xFF004D99)),
             label: 'Beranda',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.receipt_long_outlined),
             selectedIcon:
                 Icon(Icons.receipt_long_rounded, color: Color(0xFF004D99)),
             label: 'Riwayat',
           ),
           NavigationDestination(
-            icon: Icon(Icons.notifications_none_rounded),
-            selectedIcon:
-                Icon(Icons.notifications_rounded, color: Color(0xFF004D99)),
+            icon: _unreadNotifCount > 0
+                ? Badge.count(
+                    count: _unreadNotifCount,
+                    child: const Icon(Icons.notifications_none_rounded),
+                  )
+                : const Icon(Icons.notifications_none_rounded),
+            selectedIcon: _unreadNotifCount > 0
+                ? Badge.count(
+                    count: _unreadNotifCount,
+                    child: const Icon(Icons.notifications_rounded,
+                        color: Color(0xFF004D99)),
+                  )
+                : const Icon(Icons.notifications_rounded,
+                    color: Color(0xFF004D99)),
             label: 'Notifikasi',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.person_outline_rounded),
             selectedIcon: Icon(Icons.person_rounded, color: Color(0xFF004D99)),
             label: 'Profil',
