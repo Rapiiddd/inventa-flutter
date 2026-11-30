@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/session_service.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({
@@ -37,6 +38,24 @@ class _LoginPageState extends State<LoginPage> {
   bool _isLoading = false;
 
   @override
+  void initState() {
+    super.initState();
+    _loadRememberedPreference();
+  }
+
+  Future<void> _loadRememberedPreference() async {
+    final remember = await SessionService.instance.getRememberMe();
+    final savedEmail = await SessionService.instance.getSavedEmail();
+    if (!mounted) return;
+    setState(() {
+      _rememberMe = remember;
+      if (remember && savedEmail.isNotEmpty && _emailController.text.isEmpty) {
+        _emailController.text = savedEmail;
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
@@ -49,6 +68,10 @@ class _LoginPageState extends State<LoginPage> {
 
     final authService = widget.authService;
     if (authService == null) {
+      await SessionService.instance.saveRememberPreference(
+        rememberMe: _rememberMe,
+        email: _emailController.text.trim(),
+      );
       widget.onLoginSuccess();
       return;
     }
@@ -58,6 +81,7 @@ class _LoginPageState extends State<LoginPage> {
       final session = await authService.login(
         email: _emailController.text.trim(),
         password: _passwordController.text,
+        rememberMe: _rememberMe,
       );
 
       if (!mounted) return;
@@ -350,37 +374,73 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: Checkbox(
-                    value: _rememberMe,
-                    onChanged: (value) => setState(
-                      () => _rememberMe = value ?? false,
-                    ),
-                    activeColor: const Color(0xFF07549F),
-                    side: const BorderSide(color: Color(0xFFB9C3D3)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            const SizedBox(height: 14),
+            InkWell(
+              onTap: () => setState(() => _rememberMe = !_rememberMe),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                decoration: BoxDecoration(
+                  color: _rememberMe
+                      ? const Color(0xFFF0F5FF)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _rememberMe
+                        ? const Color(0xFFC7DCFF)
+                        : const Color(0xFFE2E8F0),
                   ),
                 ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'Ingat saya di perangkat ini',
-                    style: TextStyle(
-                      color: Color(0xFF414654),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Checkbox(
+                        value: _rememberMe,
+                        onChanged: (value) => setState(
+                          () => _rememberMe = value ?? false,
+                        ),
+                        activeColor: const Color(0xFF07549F),
+                        side: const BorderSide(color: Color(0xFFB9C3D3)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Ingat saya di perangkat ini',
+                            style: TextStyle(
+                              color: Color(0xFF202431),
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _rememberMe
+                                ? 'Sesi tetap masuk otomatis saat aplikasi dibuka kembali.'
+                                : 'Sesi hanya aktif sementara dan keluar saat aplikasi ditutup.',
+                            style: const TextStyle(
+                              color: Color(0xFF64748B),
+                              fontSize: 11.5,
+                              height: 1.3,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
             const SizedBox(height: 23),
             SizedBox(

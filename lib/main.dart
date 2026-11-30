@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
+import 'package:http/http.dart' as http;
 
 import 'screens/forgot_password.dart';
 import 'screens/katalog_page.dart';
@@ -12,11 +13,8 @@ import 'services/auth_service.dart';
 import 'services/fcm_client_service.dart';
 import 'services/session_service.dart';
 
-/// Menentukan baseUrl API secara otomatis sesuai platform:
-/// - Override manual (HP fisik via Wi-Fi): `--dart-define=API_BASE_URL=http://<IP_LAPTOP>:8000/api`
-/// - Web / Windows / Desktop: `http://127.0.0.1:8000/api`
-/// - Android Emulator: `http://10.0.2.2:8000/api`
-String _resolveBaseUrl() {
+/// Default sinkron untuk inisialisasi awal & widget test.
+String _defaultBaseUrl() {
   const envUrl = String.fromEnvironment('API_BASE_URL');
   if (envUrl.isNotEmpty) return envUrl;
   if (kIsWeb) return 'http://127.0.0.1:8000/api';
@@ -26,12 +24,39 @@ String _resolveBaseUrl() {
   return 'http://127.0.0.1:8000/api';
 }
 
-final _authService = AuthService(baseUrl: _resolveBaseUrl());
+/// Mendeteksi baseUrl secara otomatis saat aplikasi dijalankan:
+/// 1. `--dart-define=API_BASE_URL=...` (prioritas tertinggi untuk deploy produksi / Wi-Fi manual)
+/// 2. Web / Desktop -> `http://127.0.0.1:8000/api`
+/// 3. Android -> cek cepat `127.0.0.1:8000` (HP fisik USB dengan `adb reverse`),
+///    jika tidak merespons otomatis fallback ke `10.0.2.2:8000` (Android Emulator).
+Future<String> _resolveBaseUrl() async {
+  const envUrl = String.fromEnvironment('API_BASE_URL');
+  if (envUrl.isNotEmpty) return envUrl;
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    return 'http://127.0.0.1:8000/api';
+  }
+  try {
+    final resp = await http
+        .get(Uri.parse('http://127.0.0.1:8000/api/prodi'))
+        .timeout(const Duration(milliseconds: 700));
+    if (resp.statusCode >= 200 && resp.statusCode < 500) {
+      return 'http://127.0.0.1:8000/api';
+    }
+  } catch (_) {}
+  return 'http://10.0.2.2:8000/api';
+}
+
+AuthService _authService = AuthService(baseUrl: _defaultBaseUrl());
 final GlobalKey<ScaffoldMessengerState> _rootMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final resolvedUrl = await _resolveBaseUrl();
+  if (resolvedUrl != AuthService.lastBaseUrl) {
+    _authService.close();
+    _authService = AuthService(baseUrl: resolvedUrl);
+  }
   await SessionService.instance.init();
   await FcmClientService.instance.init(messengerKey: _rootMessengerKey);
   runApp(const InventaApp());
@@ -100,22 +125,25 @@ class _InventaHome extends StatelessWidget {
         return LoginPage(
           authService: _authService,
           onAuthenticated: (session) {
-            debugPrint('Login berhasil! Token autentikasi: ${session.accessToken}');
-            SessionService.instance.saveSession(session);
+            debugPrint(
+              'Login berhasil! Persistensi sesi: ${SessionService.instance.isPersistentSession}',
+            );
           },
           onLoginSuccess: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => KatalogPage(
-                  user: SessionService.instance.currentUser,
-                  authService: _authService,
-                  onLogout: () async {
-                    await SessionService.instance.clear();
-                  },
+            if (!SessionService.instance.hasSession) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => KatalogPage(
+                    user: SessionService.instance.currentUser,
+                    authService: _authService,
+                    onLogout: () async {
+                      await SessionService.instance.clear();
+                    },
+                  ),
                 ),
-              ),
-            );
+              );
+            }
           },
           onRegisterTap: () {
             Navigator.push(

@@ -648,24 +648,33 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Tag UKM & Kategori
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Icon(
-                Icons.shield_outlined,
-                size: 15,
-                color: Color(0xFF15558E),
-              ),
-              const SizedBox(width: 5),
-              Text(
-                alat.ukm,
-                style: const TextStyle(
-                  color: Color(0xFF15558E),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.shield_outlined,
+                    size: 15,
+                    color: Color(0xFF15558E),
+                  ),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      alat.ukm,
+                      style: const TextStyle(
+                        color: Color(0xFF15558E),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               if (alat.category.isNotEmpty && alat.category != alat.ukm) ...[
-                const SizedBox(width: 6),
                 Container(
                   width: 4,
                   height: 4,
@@ -674,7 +683,6 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
                     color: Color(0xFF64748B),
                   ),
                 ),
-                const SizedBox(width: 6),
                 Text(
                   alat.category,
                   style: const TextStyle(

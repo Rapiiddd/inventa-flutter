@@ -14,10 +14,12 @@ class SessionService {
   final EncryptedSharedPreferences _prefs = EncryptedSharedPreferences();
 
   AuthSession? _currentSession;
+  bool _isPersistentSession = true;
   AuthSession? get currentSession => _currentSession;
   Map<String, dynamic>? get currentUser => _currentSession?.user;
   String? get accessToken => _currentSession?.accessToken;
   bool get hasSession => _currentSession != null;
+  bool get isPersistentSession => _isPersistentSession;
 
   /// ValueNotifier global agar UI dapat bereaksi secara instan ketika sesi berubah (login/logout).
   final ValueNotifier<AuthSession?> sessionNotifier =
@@ -31,9 +33,49 @@ class SessionService {
     }
   }
 
+  /// Membaca preferensi "Ingat saya di perangkat ini" (default: true).
+  Future<bool> getRememberMe() async {
+    final raw = await _safeGetString('remember_me');
+    if (raw.isEmpty) return true;
+    return raw.toLowerCase() != 'false';
+  }
+
+  /// Membaca email terakhir yang tersimpan jika fitur "Ingat perangkat ini" aktif.
+  Future<String> getSavedEmail() async {
+    final remember = await getRememberMe();
+    if (!remember) return '';
+    return _safeGetString('saved_email');
+  }
+
+  /// Menyimpan preferensi "Ingat saya di perangkat ini" dan email terakhir.
+  Future<void> saveRememberPreference({
+    required bool rememberMe,
+    String? email,
+  }) async {
+    try {
+      await _prefs.setString('remember_me', rememberMe ? 'true' : 'false');
+      if (rememberMe && email != null && email.trim().isNotEmpty) {
+        await _prefs.setString('saved_email', email.trim());
+      } else if (!rememberMe) {
+        await _prefs.remove('saved_email');
+      }
+    } catch (e) {
+      debugPrint('SessionService.saveRememberPreference error: $e');
+    }
+  }
+
   /// Memuat sesi dari EncryptedSharedPreferences saat aplikasi pertama kali dibuka / refresh Chrome.
   Future<AuthSession?> init() async {
     try {
+      final rememberMe = await getRememberMe();
+      if (!rememberMe) {
+        await _clearPersistedSessionOnly();
+        _currentSession = null;
+        _isPersistentSession = false;
+        sessionNotifier.value = null;
+        return null;
+      }
+
       var token = await _safeGetString('auth_token');
       if (token.isEmpty) {
         token = await _safeGetString('session_token');
@@ -48,6 +90,7 @@ class SessionService {
         if (decoded is Map) {
           final user = Map<String, dynamic>.from(decoded);
           _currentSession = AuthSession(accessToken: token, user: user);
+          _isPersistentSession = true;
           sessionNotifier.value = _currentSession;
           return _currentSession;
         }
@@ -60,15 +103,34 @@ class SessionService {
     return null;
   }
 
-  /// Menyimpan sesi ke memori dan EncryptedSharedPreferences.
-  Future<void> saveSession(AuthSession session) async {
+  Future<void> _clearPersistedSessionOnly() async {
+    try {
+      await _prefs.remove('auth_token');
+      await _prefs.remove('session_token');
+      await _prefs.remove('auth_user');
+      await _prefs.remove('session_user');
+    } catch (e) {
+      debugPrint('SessionService._clearPersistedSessionOnly error: $e');
+    }
+  }
+
+  /// Menyimpan sesi ke memori, dan ke EncryptedSharedPreferences jika [persist] bernilai true.
+  /// Jika [persist] bernilai false ("Ingat saya di perangkat ini" tidak dicentang),
+  /// sesi hanya aktif selama aplikasi berjalan dan otomatis keluar saat aplikasi ditutup.
+  Future<void> saveSession(AuthSession session, {bool persist = true}) async {
     _currentSession = session;
+    _isPersistentSession = persist;
     sessionNotifier.value = session;
     try {
-      await _prefs.setString('auth_token', session.accessToken);
-      await _prefs.setString('session_token', session.accessToken);
-      await _prefs.setString('auth_user', jsonEncode(session.user));
-      await _prefs.setString('session_user', jsonEncode(session.user));
+      await _prefs.setString('remember_me', persist ? 'true' : 'false');
+      if (persist) {
+        await _prefs.setString('auth_token', session.accessToken);
+        await _prefs.setString('session_token', session.accessToken);
+        await _prefs.setString('auth_user', jsonEncode(session.user));
+        await _prefs.setString('session_user', jsonEncode(session.user));
+      } else {
+        await _clearPersistedSessionOnly();
+      }
     } catch (e) {
       debugPrint('SessionService.saveSession error: $e');
     }
@@ -86,8 +148,10 @@ class SessionService {
       );
       sessionNotifier.value = _currentSession;
 
-      await _prefs.setString('auth_user', jsonEncode(newUser));
-      await _prefs.setString('session_user', jsonEncode(newUser));
+      if (_isPersistentSession) {
+        await _prefs.setString('auth_user', jsonEncode(newUser));
+        await _prefs.setString('session_user', jsonEncode(newUser));
+      }
     } catch (e) {
       debugPrint('SessionService.updateUserData error: $e');
     }

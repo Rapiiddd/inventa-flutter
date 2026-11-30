@@ -22,6 +22,7 @@ class AlatItem {
   final String ukm;
   final String category;
   final String tag;
+  final int? kategoriId;
   final bool isAvailable;
   final String? imageUrl;
   final List<String> galleryImages;
@@ -42,6 +43,7 @@ class AlatItem {
     required this.ukm,
     required this.category,
     required this.tag,
+    this.kategoriId,
     required this.isAvailable,
     this.imageUrl,
     this.galleryImages = const [],
@@ -119,6 +121,10 @@ class AlatItem {
       icon = Icons.sports_soccer_rounded;
     }
 
+    final parsedKategoriId = json['kategori_id'] is int
+        ? json['kategori_id'] as int
+        : int.tryParse(json['kategori_id']?.toString() ?? '');
+
     return AlatItem(
       id: rawId,
       assetId: '#$rawId',
@@ -127,6 +133,7 @@ class AlatItem {
       ukm: ukmStr,
       category: cat,
       tag: cat.isNotEmpty ? cat : 'Tersedia',
+      kategoriId: parsedKategoriId,
       isAvailable: true,
       imageUrl: foto != null && foto.isNotEmpty ? foto : null,
       fallbackIcon: icon,
@@ -180,6 +187,7 @@ class _KatalogPageState extends State<KatalogPage> {
 
   List<Map<String, dynamic>> _kategoriList = [];
   List<AlatItem> _alatList = [];
+  List<AlatItem> _allAlatList = [];
   int _unreadNotifCount = 0;
 
   Future<void> _fetchUnreadNotif() async {
@@ -214,17 +222,31 @@ class _KatalogPageState extends State<KatalogPage> {
     });
 
     try {
-      final results = await Future.wait([
+      final hasFilter =
+          _selectedKategoriId != null || _searchQuery.isNotEmpty;
+      final futures = <Future<dynamic>>[
         _katalogService.getKategori(),
         _katalogService.getAlat(
           q: _searchQuery.isNotEmpty ? _searchQuery : null,
           kategoriId: _selectedKategoriId,
         ),
-      ]);
+        if (hasFilter) _katalogService.getAlat(),
+      ];
+      final results = await Future.wait(futures);
       if (!mounted) return;
+      final kategoriData = results[0] as List<Map<String, dynamic>>;
+      final filteredAlat = (results[1] as List<Map<String, dynamic>>)
+          .map((e) => AlatItem.fromApi(e))
+          .toList();
+      final allAlat = hasFilter
+          ? (results[2] as List<Map<String, dynamic>>)
+              .map((e) => AlatItem.fromApi(e))
+              .toList()
+          : filteredAlat;
       setState(() {
-        _kategoriList = results[0];
-        _alatList = results[1].map((e) => AlatItem.fromApi(e)).toList();
+        _kategoriList = kategoriData;
+        _alatList = filteredAlat;
+        _allAlatList = allAlat;
         _isLoading = false;
       });
       _fetchUnreadNotif();
@@ -253,8 +275,12 @@ class _KatalogPageState extends State<KatalogPage> {
         kategoriId: _selectedKategoriId,
       );
       if (!mounted) return;
+      final mapped = list.map((e) => AlatItem.fromApi(e)).toList();
       setState(() {
-        _alatList = list.map((e) => AlatItem.fromApi(e)).toList();
+        _alatList = mapped;
+        if (_selectedKategoriId == null && _searchQuery.isEmpty) {
+          _allAlatList = mapped;
+        }
         _isLoadingAlat = false;
       });
     } catch (e) {
@@ -932,11 +958,15 @@ class _KatalogPageState extends State<KatalogPage> {
           final catName = cat['nama'] as String;
           final isSelected = _selectedKategoriId == catId;
 
+          final countSource = _allAlatList.isNotEmpty ? _allAlatList : _alatList;
           int count;
           if (catId == null) {
-            count = _alatList.length;
+            count = countSource.length;
           } else {
-            count = _alatList.where((a) {
+            count = countSource.where((a) {
+              if (a.kategoriId != null) {
+                return a.kategoriId == catId;
+              }
               final aCat = a.category.toLowerCase();
               return aCat == catName.toLowerCase() ||
                   a.tag.toLowerCase() == catName.toLowerCase();

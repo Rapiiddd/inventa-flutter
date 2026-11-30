@@ -1367,12 +1367,20 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
           const SizedBox(height: 14),
 
           // Textarea Alasan Peminjaman
-          const Text(
-            'Alasan Peminjaman',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF475569),
+          const Text.rich(
+            TextSpan(
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF475569),
+              ),
+              children: [
+                TextSpan(text: 'Alasan Peminjaman '),
+                TextSpan(
+                  text: '*',
+                  style: TextStyle(color: InventaColors.error),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 6),
