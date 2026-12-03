@@ -328,51 +328,74 @@ class _DetailPeminjamanPageState extends State<DetailPeminjamanPage> {
             ],
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF004D99), InventaColors.primary],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+          Builder(
+            builder: (context) {
+              final rawFoto = (widget.peminjaman['image_url'] ??
+                      widget.peminjaman['foto_alat'] ??
+                      widget.peminjaman['foto'])
+                  ?.toString();
+              final fotoUrl = AuthService.resolveMediaUrl(
+                rawFoto,
+                defaultFolder: 'alat',
+              );
+              return Row(
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF004D99), InventaColors.primary],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: fotoUrl != null
+                        ? Image.network(
+                            fotoUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Icon(
+                              _getAlatIcon(_namaAlat),
+                              color: Colors.white,
+                              size: 26,
+                            ),
+                          )
+                        : Icon(
+                            _getAlatIcon(_namaAlat),
+                            color: Colors.white,
+                            size: 26,
+                          ),
                   ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  _getAlatIcon(_namaAlat),
-                  color: Colors.white,
-                  size: 26,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _namaAlat,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: InventaColors.textDark,
-                      ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _namaAlat,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: InventaColors.textDark,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _namaUkm,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: InventaColors.primary,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _namaUkm,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: InventaColors.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 14),
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
@@ -473,72 +496,84 @@ class _DetailPeminjamanPageState extends State<DetailPeminjamanPage> {
             'Batas Pengembalian',
             tglKembali,
           ),
-          if (totalBiaya > 0) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isLunas
-                    ? const Color(0xFFECFDF5)
-                    : const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: isLunas
-                      ? const Color(0xFFA7F3D0)
-                      : const Color(0xFFFDE68A),
-                ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: totalBiaya <= 0
+                  ? const Color(0xFFF8FAFC)
+                  : isLunas
+                      ? const Color(0xFFECFDF5)
+                      : const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: totalBiaya <= 0
+                    ? const Color(0xFFE2E8F0)
+                    : isLunas
+                        ? const Color(0xFFA7F3D0)
+                        : const Color(0xFFFDE68A),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Tagihan Sewa: Rp ${_formatRupiah(totalBiaya)}',
-                        style: const TextStyle(
-                          fontSize: 13,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      totalBiaya > 0
+                          ? 'Tagihan Sewa: Rp ${_formatRupiah(totalBiaya)}'
+                          : 'Tagihan Sewa: Gratis (Rp 0)',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: InventaColors.textDark,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: totalBiaya <= 0
+                            ? const Color(0xFFE0EAFF)
+                            : isLunas
+                                ? const Color(0xFFD8F3EA)
+                                : const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        totalBiaya <= 0
+                            ? 'Gratis'
+                            : isLunas
+                                ? 'Lunas'
+                                : 'Belum Bayar',
+                        style: TextStyle(
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: InventaColors.textDark,
+                          color: totalBiaya <= 0
+                              ? const Color(0xFF155EEF)
+                              : isLunas
+                                  ? const Color(0xFF005A3C)
+                                  : const Color(0xFF9D4300),
                         ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: isLunas
-                              ? const Color(0xFFD8F3EA)
-                              : const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          isLunas ? 'Lunas' : 'Belum Bayar',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isLunas
-                                ? const Color(0xFF005A3C)
-                                : const Color(0xFF9D4300),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (!isLunas) ...[
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Pembayaran dilakukan tunai / QRIS saat pengambilan alat di sekretariat UKM.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF9D4300),
                       ),
                     ),
                   ],
+                ),
+                if (totalBiaya > 0 && !isLunas) ...[
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Pembayaran dilakukan tunai / QRIS saat pengambilan alat di sekretariat UKM.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: Color(0xFF9D4300),
+                    ),
+                  ),
                 ],
-              ),
+              ],
             ),
-          ],
+          ),
           const SizedBox(height: 12),
           const Text(
             'Keperluan Peminjaman',

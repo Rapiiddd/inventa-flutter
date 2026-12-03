@@ -477,56 +477,79 @@ class _RiwayatPageState extends State<RiwayatPage> {
           ),
           const SizedBox(height: 12),
 
-          // Baris Alat: Ikon Alat + Nama Alat & Badge Jumlah
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF004D99), Color(0xFF07549F)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+          // Baris Alat: Foto/Ikon Alat + Nama Alat & Badge Jumlah
+          Builder(
+            builder: (context) {
+              final rawFoto = (item['image_url'] ??
+                      item['foto_alat'] ??
+                      item['foto'])
+                  ?.toString();
+              final fotoAlatUrl = AuthService.resolveMediaUrl(
+                rawFoto,
+                defaultFolder: 'alat',
+              );
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF004D99), Color(0xFF07549F)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: fotoAlatUrl != null
+                        ? Image.network(
+                            fotoAlatUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Icon(
+                              _getAlatIcon(namaAlat),
+                              color: Colors.white,
+                              size: 22,
+                            ),
+                          )
+                        : Icon(
+                            _getAlatIcon(namaAlat),
+                            color: Colors.white,
+                            size: 22,
+                          ),
                   ),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  _getAlatIcon(namaAlat),
-                  color: Colors.white,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      namaAlat,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF111C2D),
-                        height: 1.25,
-                      ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          namaAlat,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF111C2D),
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Jumlah Pinjam: $jumlah Unit',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF15558E),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Jumlah Pinjam: $jumlah Unit',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF15558E),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 12),
 
@@ -555,57 +578,69 @@ class _RiwayatPageState extends State<RiwayatPage> {
             const SizedBox(height: 10),
           ],
 
-          if (totalBiaya > 0) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: statusPembayaran == 'lunas'
-                    ? const Color(0xFFECFDF5)
-                    : const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: statusPembayaran == 'lunas'
-                      ? const Color(0xFFA7F3D0)
-                      : const Color(0xFFFDE68A),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Biaya Sewa: Rp ${_formatRupiah(totalBiaya)}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF111C2D),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: statusPembayaran == 'lunas'
-                          ? const Color(0xFFD8F3EA)
-                          : const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      statusPembayaran == 'lunas' ? 'Lunas' : 'Belum Bayar',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: statusPembayaran == 'lunas'
-                            ? const Color(0xFF005A3C)
-                            : const Color(0xFF9D4300),
-                      ),
-                    ),
-                  ),
-                ],
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: totalBiaya <= 0
+                  ? const Color(0xFFF8FAFC)
+                  : statusPembayaran == 'lunas'
+                      ? const Color(0xFFECFDF5)
+                      : const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: totalBiaya <= 0
+                    ? const Color(0xFFE2E8F0)
+                    : statusPembayaran == 'lunas'
+                        ? const Color(0xFFA7F3D0)
+                        : const Color(0xFFFDE68A),
               ),
             ),
-            const SizedBox(height: 10),
-          ],
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  totalBiaya > 0
+                      ? 'Biaya Sewa: Rp ${_formatRupiah(totalBiaya)}'
+                      : 'Biaya Sewa: Gratis (Rp 0)',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF111C2D),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: totalBiaya <= 0
+                        ? const Color(0xFFE0EAFF)
+                        : statusPembayaran == 'lunas'
+                            ? const Color(0xFFD8F3EA)
+                            : const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    totalBiaya <= 0
+                        ? 'Gratis'
+                        : statusPembayaran == 'lunas'
+                            ? 'Lunas'
+                            : 'Belum Bayar',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: totalBiaya <= 0
+                          ? const Color(0xFF155EEF)
+                          : statusPembayaran == 'lunas'
+                              ? const Color(0xFF005A3C)
+                              : const Color(0xFF9D4300),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
 
           // Kotak Jadwal Periode Peminjaman
           Container(
