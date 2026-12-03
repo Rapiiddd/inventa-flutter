@@ -741,25 +741,26 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
                   ),
                 ),
                 const SizedBox(height: 3),
-                RichText(
-                  text: TextSpan(
+                if (alat.biayaPinjam > 0)
+                  Text(
+                    alat.rentalFee,
                     style: const TextStyle(
-                      fontFamily: 'sans-serif',
-                      color: Color(0xFF15558E),
+                      fontSize: 20,
                       fontWeight: FontWeight.w800,
+                      color: Color(0xFF15558E),
+                      height: 1.15,
                     ),
-                    children: [
-                      const TextSpan(
-                        text: 'Rp\n',
-                        style: TextStyle(fontSize: 12, height: 1.1),
-                      ),
-                      TextSpan(
-                        text: alat.rentalFee.replaceFirst('Rp ', '').replaceFirst('Rp', ''),
-                        style: const TextStyle(fontSize: 20, height: 1.1),
-                      ),
-                    ],
+                  )
+                else
+                  const Text(
+                    'Gratis (Rp 0)',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF08745A),
+                      height: 1.15,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1111,6 +1112,7 @@ class _DetailAlatPageState extends State<DetailAlatPage> {
                             namaAlat: alat.displayName,
                             namaUkm: alat.ukm,
                             biayaSewa: alat.rentalFee,
+                            biayaSatuan: alat.biayaPinjam,
                             fotoUrl: alat.imageUrl,
                             fallbackIcon: alat.fallbackIcon,
                             katalogService: _katalogService,
