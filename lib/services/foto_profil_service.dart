@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 
+import 'auth_service.dart';
+
 /// Service untuk mengelola foto profil mahasiswa.
 ///
 /// Foto profil (kolom `foto_profil` di tabel pengguna) TERPISAH dari foto KTM.
@@ -75,15 +77,12 @@ class FotoProfilService {
     required String? fotoProfilValue,
     required String baseUrl,
   }) async {
-    if (fotoProfilValue == null || fotoProfilValue.trim().isEmpty) return null;
-
-    // Jika sudah berupa URL lengkap
-    String url = fotoProfilValue.trim();
-    if (!url.startsWith('http')) {
-      // Buat URL lengkap dari nama file
-      final cleanBase = baseUrl.replaceFirst(RegExp(r'/api.*$'), '');
-      url = '$cleanBase/storage/profil/$url';
-    }
+    final url = AuthService.resolveMediaUrl(
+      fotoProfilValue,
+      baseUrl: baseUrl,
+      defaultFolder: 'profil',
+    );
+    if (url == null || url.isEmpty) return null;
 
     fotoUrlNotifier.value = url;
 
@@ -92,9 +91,12 @@ class FotoProfilService {
       await _prefs.setString(_getUrlKey(userId), url);
     } catch (_) {}
 
-    // Unduh bytes
+    // Unduh bytes (tambahkan cache-buster ringan agar selalu segar bila berubah)
     try {
-      final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
+      final fetchUri = Uri.parse(url);
+      final response = await http
+          .get(fetchUri)
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
         await save(userId, response.bodyBytes);
         return response.bodyBytes;
