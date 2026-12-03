@@ -247,6 +247,7 @@ class SessionService {
     _currentSession = null;
     sessionNotifier.value = null;
     FotoProfilService.instance.fotoNotifier.value = null;
+    FotoProfilService.instance.fotoUrlNotifier.value = null;
     try {
       await _prefs.remove('auth_token');
       await _prefs.remove('session_token');

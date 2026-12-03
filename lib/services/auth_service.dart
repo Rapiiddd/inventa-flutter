@@ -60,9 +60,162 @@ class AuthService {
   }
 
   static String? lastBaseUrl;
-  final String _baseUrl;
+  String _baseUrl;
   final http.Client _client;
   final bool _ownsClient;
+
+  /// Mendeteksi otomatis alamat backend aktif di Android secara paralel:
+  /// - `http://127.0.0.1:8000/api` (HP fisik via USB `adb reverse`)
+  /// - `http://10.0.2.2:8000/api` (Android Emulator)
+  /// Segera mengembalikan host pertama yang merespons tanpa menunggu host lain timeout.
+  static Future<String> resolveAndroidBaseUrl({
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    Future<String?> probe(String origin) async {
+      try {
+        final resp = await http
+            .get(
+              Uri.parse('$origin/up'),
+              headers: const {'Connection': 'close'},
+            )
+            .timeout(timeout);
+        if (resp.statusCode >= 200 && resp.statusCode < 500) {
+          return '$origin/api';
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    const origins = ['http://127.0.0.1:8000', 'http://10.0.2.2:8000'];
+    final completer = Completer<String?>();
+    var remaining = origins.length;
+
+    for (final origin in origins) {
+      probe(origin).then((winner) {
+        remaining--;
+        if (winner != null && !completer.isCompleted) {
+          completer.complete(winner);
+        } else if (remaining == 0 && !completer.isCompleted) {
+          completer.complete(null);
+        }
+      });
+    }
+
+    final resolved = await completer.future;
+    if (resolved != null) {
+      lastBaseUrl = resolved;
+      return resolved;
+    }
+    return lastBaseUrl ?? 'http://127.0.0.1:8000/api';
+  }
+
+  /// Memperbarui baseUrl instance ini bila ditemukan host Android yang aktif.
+  Future<bool> _tryRefreshBaseUrl() async {
+    const envUrl = String.fromEnvironment('API_BASE_URL');
+    if (envUrl.isNotEmpty) return false;
+    final previous = _baseUrl;
+    final detected = await resolveAndroidBaseUrl(
+      timeout: const Duration(seconds: 4),
+    );
+    _baseUrl = detected;
+    lastBaseUrl = detected;
+    return detected != previous;
+  }
+
+  /// Mengubah path relatif dari database (mis. `profil/x.jpg`, `alat/y.jpg`, `x.jpg`)
+  /// atau URL localhost/storage menjadi URL `/api/media/...` sesuai host aktif aplikasi.
+  static String? resolveMediaUrl(
+    String? rawValue, {
+    String? baseUrl,
+    String defaultFolder = '',
+  }) {
+    if (rawValue == null) return null;
+    var val = rawValue.trim();
+    if (val.isEmpty || val == '-' || val == 'null' || val == 'custom_avatar') {
+      return null;
+    }
+
+    final rawBase = (baseUrl != null && baseUrl.trim().isNotEmpty)
+        ? baseUrl.trim()
+        : (lastBaseUrl ?? 'http://127.0.0.1:8000/api');
+    final cleanOrigin = rawBase
+        .replaceFirst(RegExp(r'/+$'), '')
+        .replaceFirst(RegExp(r'/api$'), '');
+    final apiBase = '$cleanOrigin/api';
+
+    if (val.startsWith('http://') || val.startsWith('https://')) {
+      final uri = Uri.tryParse(val);
+      if (uri != null) {
+        final p = uri.path;
+        if (p.contains('/api/media/')) {
+          final rel = p.split('/api/media/').last;
+          final q = uri.hasQuery ? '?${uri.query}' : '';
+          return '$apiBase/media/$rel$q';
+        }
+        if (p.contains('/storage/')) {
+          final rel = p.split('/storage/').last;
+          final q = uri.hasQuery ? '?${uri.query}' : '';
+          return '$apiBase/media/$rel$q';
+        }
+        if (p.contains('/images/foto_ktm/')) {
+          final rel = p.split('/images/foto_ktm/').last;
+          return '$apiBase/media/foto_ktm/$rel';
+        }
+      }
+      return val;
+    }
+
+    val = val.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+    if (val.startsWith('storage/')) {
+      val = val.substring('storage/'.length);
+    }
+    if (val.startsWith('public/')) {
+      val = val.substring('public/'.length);
+    }
+    if (!val.contains('/') && defaultFolder.isNotEmpty) {
+      val = '$defaultFolder/$val';
+    }
+    return '$apiBase/media/$val';
+  }
+
+  /// Mengambil data profil terbaru pengguna yang sedang login dari database.
+  /// GET $_baseUrl/me
+  Future<Map<String, dynamic>> getMe({required String accessToken}) async {
+    final uri = Uri.parse('$_baseUrl/me');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .get(
+            uri,
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $accessToken',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw AuthException('Gagal memuat profil (${response.statusCode}).');
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map) {
+      final map = Map<String, dynamic>.from(decoded);
+      if (map['user'] is Map) {
+        return Map<String, dynamic>.from(map['user'] as Map);
+      }
+      return map;
+    }
+    return <String, dynamic>{};
+  }
 
   Future<String> forgotPassword({required String email}) async {
     final uri = Uri.parse('$_baseUrl/forgot-password');
@@ -117,16 +270,14 @@ class AuthService {
     required String password,
     bool rememberMe = true,
   }) async {
-    final uri = Uri.parse('$_baseUrl/login');
-    late final http.Response response;
-
-    try {
-      response = await _client
+    Future<http.Response> sendLogin() {
+      return _client
           .post(
-            uri,
+            Uri.parse('$_baseUrl/login'),
             headers: const {
               'Accept': 'application/json',
               'Content-Type': 'application/json',
+              'Connection': 'close',
             },
             body: jsonEncode({
               'email': email,
@@ -135,13 +286,28 @@ class AuthService {
               'remember_me': rememberMe,
             }),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 20));
+    }
+
+    late http.Response response;
+    try {
+      response = await sendLogin();
     } on TimeoutException {
-      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+      if (await _tryRefreshBaseUrl()) {
+        response = await sendLogin();
+      } else {
+        throw const AuthException(
+          'Server terlalu lama merespons. Pastikan php artisan serve dan adb reverse aktif.',
+        );
+      }
     } on http.ClientException {
-      throw const AuthException(
-        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
-      );
+      if (await _tryRefreshBaseUrl()) {
+        response = await sendLogin();
+      } else {
+        throw const AuthException(
+          'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+        );
+      }
     }
 
     dynamic decoded;
@@ -191,22 +357,35 @@ class AuthService {
   /// Mengambil daftar program studi dari backend.
   /// GET $_baseUrl/prodi
   Future<List<ProdiItem>> getProdiList() async {
-    final uri = Uri.parse('$_baseUrl/prodi');
-    late final http.Response response;
+    Future<http.Response> sendGet() {
+      return _client
+          .get(
+            Uri.parse('$_baseUrl/prodi'),
+            headers: const {
+              'Accept': 'application/json',
+              'Connection': 'close',
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+    }
 
+    late http.Response response;
     try {
-      response = await _client.get(
-        uri,
-        headers: const {
-          'Accept': 'application/json',
-        },
-      ).timeout(const Duration(seconds: 15));
+      response = await sendGet();
     } on TimeoutException {
-      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+      if (await _tryRefreshBaseUrl()) {
+        response = await sendGet();
+      } else {
+        throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+      }
     } on http.ClientException {
-      throw const AuthException(
-        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
-      );
+      if (await _tryRefreshBaseUrl()) {
+        response = await sendGet();
+      } else {
+        throw const AuthException(
+          'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+        );
+      }
     }
 
     dynamic decoded;
@@ -585,6 +764,37 @@ class AuthService {
           ? message
           : 'Gagal memperbarui foto profil (HTTP ${response.statusCode}).',
     );
+  }
+
+  /// Menghapus foto profil mahasiswa di server.
+  /// DELETE $_baseUrl/foto-profil
+  Future<void> deleteFotoProfil({required String accessToken}) async {
+    final uri = Uri.parse('$_baseUrl/foto-profil');
+    late final http.Response response;
+
+    try {
+      response = await _client
+          .delete(
+            uri,
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $accessToken',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server terlalu lama merespons. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthException(
+        'Tidak dapat terhubung ke server. Periksa alamat API dan jaringan.',
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw AuthException(
+        'Gagal menghapus foto profil (HTTP ${response.statusCode}).',
+      );
+    }
   }
 
   /// Update kata sandi pengguna yang sedang login.
