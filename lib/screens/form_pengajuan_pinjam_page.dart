@@ -22,6 +22,7 @@ class FormPengajuanPinjamPage extends StatefulWidget {
     this.namaAlat,
     this.namaUkm,
     this.biayaSewa = 'Rp 0',
+    this.biayaSatuan,
     this.fotoUrl,
     this.fallbackIcon = Icons.camera_alt_rounded,
     this.namaPemohon,
@@ -35,6 +36,7 @@ class FormPengajuanPinjamPage extends StatefulWidget {
   final String? namaAlat;
   final String? namaUkm;
   final String? biayaSewa;
+  final int? biayaSatuan;
   final String? fotoUrl;
   final IconData? fallbackIcon;
   final String? namaPemohon;
@@ -54,6 +56,8 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
   final FocusNode _whatsAppFocusNode = FocusNode();
 
   int _jumlah = 1;
+  int _resolvedBiayaSatuan = 0;
+  String? _resolvedFotoUrl;
   late DateTime _pickupDate;
   late TimeOfDay _pickupTime;
   late DateTime _returnDate;
@@ -96,7 +100,59 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
     _returnTime = const TimeOfDay(hour: 16, minute: 0);
 
     _sopTapRecognizer = TapGestureRecognizer()..onTap = _showSopDialog;
+    _initAlatMeta();
     _loadKtmFromAccount();
+  }
+
+  int _parseRupiahToInt(String? raw) {
+    if (raw == null || raw.isEmpty) return 0;
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return 0;
+    return int.tryParse(digits) ?? 0;
+  }
+
+  String _formatRupiah(int value) {
+    if (value <= 0) return '0';
+    final s = value.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      final revIdx = s.length - i;
+      buf.write(s[i]);
+      if (revIdx > 1 && revIdx % 3 == 1) {
+        buf.write('.');
+      }
+    }
+    return buf.toString();
+  }
+
+  Future<void> _initAlatMeta() async {
+    _resolvedBiayaSatuan =
+        widget.biayaSatuan ?? _parseRupiahToInt(widget.biayaSewa);
+    _resolvedFotoUrl = AuthService.resolveMediaUrl(
+      widget.fotoUrl,
+      defaultFolder: 'alat',
+    );
+
+    if (widget.alatId > 0 && widget.onSubmit == null) {
+      try {
+        final detail = await widget.katalogService.getDetailAlat(widget.alatId);
+        if (!mounted) return;
+        final rawBiaya = detail['biaya_pinjam'] ?? 0;
+        final parsed = (num.tryParse(rawBiaya.toString()) ?? 0).round();
+        final rawFoto =
+            (detail['image_url'] ?? detail['foto'])?.toString();
+        final resolvedFoto = AuthService.resolveMediaUrl(
+          rawFoto,
+          defaultFolder: 'alat',
+        );
+        setState(() {
+          _resolvedBiayaSatuan = parsed;
+          if (resolvedFoto != null) {
+            _resolvedFotoUrl = resolvedFoto;
+          }
+        });
+      } catch (_) {}
+    }
   }
 
   Future<void> _loadKtmFromAccount() async {
@@ -721,10 +777,10 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                       ],
                     ),
                   ),
-                  child: widget.fotoUrl != null
+                  child: _resolvedFotoUrl != null
                       ? Image.network(
-                          widget.fotoUrl!,
-                          fit: BoxFit.contain,
+                          _resolvedFotoUrl!,
+                          fit: BoxFit.cover,
                           errorBuilder: (ctx, err, st) {
                             return Center(
                               child: Icon(
@@ -794,7 +850,11 @@ class _FormPengajuanPinjamPageState extends State<FormPengajuanPinjamPage> {
                       ),
                     ),
                     Text(
-                      widget.biayaSewa ?? 'Rp 0',
+                      _resolvedBiayaSatuan > 0
+                          ? (_jumlah > 1
+                              ? 'Rp ${_formatRupiah(_resolvedBiayaSatuan * _jumlah)} ($_jumlah x Rp ${_formatRupiah(_resolvedBiayaSatuan)})'
+                              : 'Rp ${_formatRupiah(_resolvedBiayaSatuan)}')
+                          : 'Gratis (Rp 0)',
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
