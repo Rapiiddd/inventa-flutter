@@ -9,13 +9,18 @@ import 'session_service.dart';
 
 /// Service untuk memuat katalog alat, kategori, dan detail alat dari backend API.
 class KatalogService {
+  String get _effectiveBaseUrl =>
+      (_customBaseUrl ?? AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api')
+          .replaceFirst(RegExp(r'/+$'), '');
+
   KatalogService({String? baseUrl, http.Client? client})
-      : _baseUrl = (baseUrl ?? AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api')
-            .replaceFirst(RegExp(r'/+$'), ''),
+      : _customBaseUrl =
+            (baseUrl != null && baseUrl.trim().isNotEmpty) ? baseUrl.trim() : null,
         _client = client ?? http.Client(),
         _ownsClient = client == null;
 
-  final String _baseUrl;
+  final String? _customBaseUrl;
+  String get _baseUrl => _effectiveBaseUrl;
   final http.Client _client;
   final bool _ownsClient;
 
@@ -30,20 +35,48 @@ class KatalogService {
     return {
       'Accept': 'application/json',
       'Content-Type': 'application/json',
+      'Connection': 'close',
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
+  }
+
+  Future<http.Response> _getWithAutoRecover(Uri Function() uriBuilder) async {
+    try {
+      return await _client
+          .get(uriBuilder(), headers: _buildHeaders())
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      if (_customBaseUrl == null) {
+        await AuthService.resolveAndroidBaseUrl(
+          timeout: const Duration(seconds: 4),
+        );
+        return await _client
+            .get(uriBuilder(), headers: _buildHeaders())
+            .timeout(const Duration(seconds: 20));
+      }
+      rethrow;
+    } on http.ClientException {
+      if (_customBaseUrl == null) {
+        await AuthService.resolveAndroidBaseUrl(
+          timeout: const Duration(seconds: 4),
+        );
+        return await _client
+            .get(uriBuilder(), headers: _buildHeaders())
+            .timeout(const Duration(seconds: 20));
+      }
+      rethrow;
+    }
   }
 
   /// Mengambil daftar kategori alat dari backend.
   /// GET '$_baseUrl/kategori' -> data['data']
   Future<List<Map<String, dynamic>>> getKategori() async {
-    final uri = Uri.parse('$_baseUrl/kategori');
     late final http.Response response;
 
     try {
-      response = await _client
-          .get(uri, headers: _buildHeaders())
-          .timeout(const Duration(seconds: 15));
+      response = await _getWithAutoRecover(
+        () => Uri.parse('$_baseUrl/kategori'),
+      );
     } on TimeoutException {
       throw const AuthException('Server terlalu lama merespons. Coba lagi.');
     } on http.ClientException {
@@ -69,15 +102,14 @@ class KatalogService {
       queryParams['kategori_id'] = kategoriId.toString();
     }
 
-    final uri = Uri.parse('$_baseUrl/alat').replace(
-      queryParameters: queryParams.isNotEmpty ? queryParams : null,
-    );
     late final http.Response response;
 
     try {
-      response = await _client
-          .get(uri, headers: _buildHeaders())
-          .timeout(const Duration(seconds: 15));
+      response = await _getWithAutoRecover(
+        () => Uri.parse('$_baseUrl/alat').replace(
+          queryParameters: queryParams.isNotEmpty ? queryParams : null,
+        ),
+      );
     } on TimeoutException {
       throw const AuthException('Server terlalu lama merespons. Coba lagi.');
     } on http.ClientException {

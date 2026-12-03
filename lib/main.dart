@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
-import 'package:http/http.dart' as http;
 
 import 'screens/forgot_password.dart';
 import 'screens/katalog_page.dart';
@@ -17,33 +16,21 @@ import 'services/session_service.dart';
 String _defaultBaseUrl() {
   const envUrl = String.fromEnvironment('API_BASE_URL');
   if (envUrl.isNotEmpty) return envUrl;
-  if (kIsWeb) return 'http://127.0.0.1:8000/api';
-  if (defaultTargetPlatform == TargetPlatform.android) {
-    return 'http://10.0.2.2:8000/api';
-  }
   return 'http://127.0.0.1:8000/api';
 }
 
 /// Mendeteksi baseUrl secara otomatis saat aplikasi dijalankan:
 /// 1. `--dart-define=API_BASE_URL=...` (prioritas tertinggi untuk deploy produksi / Wi-Fi manual)
 /// 2. Web / Desktop -> `http://127.0.0.1:8000/api`
-/// 3. Android -> cek cepat `127.0.0.1:8000` (HP fisik USB dengan `adb reverse`),
-///    jika tidak merespons otomatis fallback ke `10.0.2.2:8000` (Android Emulator).
+/// 3. Android -> cek paralel `127.0.0.1:8000` (HP fisik USB dengan `adb reverse`)
+///    dan `10.0.2.2:8000` (Android Emulator) dengan batas 5 detik pada endpoint `/up`.
 Future<String> _resolveBaseUrl() async {
   const envUrl = String.fromEnvironment('API_BASE_URL');
   if (envUrl.isNotEmpty) return envUrl;
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
     return 'http://127.0.0.1:8000/api';
   }
-  try {
-    final resp = await http
-        .get(Uri.parse('http://127.0.0.1:8000/api/prodi'))
-        .timeout(const Duration(milliseconds: 700));
-    if (resp.statusCode >= 200 && resp.statusCode < 500) {
-      return 'http://127.0.0.1:8000/api';
-    }
-  } catch (_) {}
-  return 'http://10.0.2.2:8000/api';
+  return AuthService.resolveAndroidBaseUrl();
 }
 
 AuthService _authService = AuthService(baseUrl: _defaultBaseUrl());
