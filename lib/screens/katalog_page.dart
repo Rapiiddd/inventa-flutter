@@ -9,6 +9,7 @@ import 'form_pengajuan_pinjam_page.dart';
 import 'notifikasi_page.dart';
 import 'profil_page.dart';
 import 'riwayat_page.dart';
+import 'scan_qr_alat_page.dart';
 
 /// Alias untuk kompatibilitas kode hasil ekspor Figma
 typedef KatalogAlatUKM = KatalogPage;
@@ -29,6 +30,7 @@ class AlatItem {
   final IconData fallbackIcon;
   final String description;
   final String rentalFee;
+  final int biayaPinjam;
   final List<String> packageItems;
   final String specifications;
   final String location;
@@ -50,12 +52,27 @@ class AlatItem {
     required this.fallbackIcon,
     required this.description,
     this.rentalFee = 'Rp 0',
+    this.biayaPinjam = 0,
     this.packageItems = const [],
     required this.specifications,
     this.location = 'Gedung PKM Polines Lt. 2',
     this.maxLoanDays = 3,
     this.operationalHours = '09.00 - 16.00 WIB',
   });
+
+  static String formatRupiah(int value) {
+    if (value <= 0) return '0';
+    final s = value.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      final revIdx = s.length - i;
+      buf.write(s[i]);
+      if (revIdx > 1 && revIdx % 3 == 1) {
+        buf.write('.');
+      }
+    }
+    return buf.toString();
+  }
 
   factory AlatItem.fromApi(Map<String, dynamic> json) {
     final rawId = json['id']?.toString() ?? '0';
@@ -91,11 +108,26 @@ class AlatItem {
             json['description'] ??
             'Tidak ada deskripsi tersedia.')
         .toString();
-    final foto = (json['foto'] ??
-            json['image_url'] ??
+    final fotoRaw = (json['image_url'] ??
+            json['foto'] ??
             json['foto_alat'] ??
             json['gambar'])
         ?.toString();
+    final resolvedFoto = AuthService.resolveMediaUrl(
+      fotoRaw,
+      defaultFolder: 'alat',
+    );
+
+    final rawBiaya =
+        json['biaya_pinjam'] ?? json['harga_sewa'] ?? json['biaya'] ?? 0;
+    final parsedBiaya = (num.tryParse(rawBiaya.toString()) ?? 0).round();
+    final formattedFee = parsedBiaya > 0
+        ? 'Rp ${formatRupiah(parsedBiaya)}'
+        : 'Gratis (Rp 0)';
+
+    final rawKodeAset = json['kode_aset']?.toString().trim();
+    final rawStatus = (json['status'] ?? 'tersedia').toString().toLowerCase();
+    final isAvail = rawStatus != 'tidak_tersedia' && json['aktif'] != false;
 
     final lowerName = nama.toLowerCase();
     final lowerCat = cat.toLowerCase();
@@ -127,18 +159,21 @@ class AlatItem {
 
     return AlatItem(
       id: rawId,
-      assetId: '#$rawId',
+      assetId: (rawKodeAset != null && rawKodeAset.isNotEmpty)
+          ? rawKodeAset
+          : '#$rawId',
       name: nama,
       fullName: nama,
       ukm: ukmStr,
       category: cat,
       tag: cat.isNotEmpty ? cat : 'Tersedia',
       kategoriId: parsedKategoriId,
-      isAvailable: true,
-      imageUrl: foto != null && foto.isNotEmpty ? foto : null,
+      isAvailable: isAvail,
+      imageUrl: resolvedFoto,
       fallbackIcon: icon,
       description: deskripsi,
-      rentalFee: 'Rp 0',
+      rentalFee: formattedFee,
+      biayaPinjam: parsedBiaya,
       specifications: deskripsi,
       location: lokasi,
       packageItems: const ['Unit alat utama'],
@@ -331,36 +366,9 @@ class _KatalogPageState extends State<KatalogPage> {
           alat: alat,
           alatId: int.tryParse(alat.id),
           katalogService: _katalogService,
-          onPinjamTap: () {
-            if (alat.isAvailable) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => FormPengajuanPinjamPage(
-                    alatId: int.tryParse(alat.id) ?? 0,
-                    namaAlat: alat.displayName,
-                    namaUkm: alat.ukm,
-                    biayaSewa: alat.rentalFee,
-                    fotoUrl: alat.imageUrl,
-                    fallbackIcon: alat.fallbackIcon,
-                    katalogService: _katalogService,
-                  ),
-                ),
-              );
-            } else {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    '${alat.name} sedang tidak tersedia untuk dipinjam saat ini.',
-                  ),
-                  backgroundColor: InventaColors.error,
-                ),
-              );
-            }
-          },
         ),
       ),
-    );
+    ).then((_) => _fetchUnreadNotif());
   }
 
   void _showPinjamDialog(AlatItem alat) {
@@ -372,12 +380,13 @@ class _KatalogPageState extends State<KatalogPage> {
           namaAlat: alat.displayName,
           namaUkm: alat.ukm,
           biayaSewa: alat.rentalFee,
+          biayaSatuan: alat.biayaPinjam,
           fotoUrl: alat.imageUrl,
           fallbackIcon: alat.fallbackIcon,
           katalogService: _katalogService,
         ),
       ),
-    );
+    ).then((_) => _fetchUnreadNotif());
   }
 
   void _showFilterDialog() {
@@ -646,6 +655,175 @@ class _KatalogPageState extends State<KatalogPage> {
     );
   }
 
+  Future<void> _openQrScanner() async {
+    final scannedRaw = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ScanQrAlatPage(),
+      ),
+    );
+
+    if (scannedRaw == null || scannedRaw.trim().isEmpty || !mounted) return;
+    final code = scannedRaw.trim();
+
+    AlatItem? findMatch(List<AlatItem> source) {
+      final upper = code.toUpperCase();
+      final digitsOnly = code.replaceAll(RegExp(r'[^0-9]'), '');
+      final numericId =
+          digitsOnly.isNotEmpty ? int.tryParse(digitsOnly)?.toString() : null;
+
+      for (final item in source) {
+        final itemAsset = item.assetId.trim().toUpperCase();
+        final itemId = item.id.trim().toUpperCase();
+        if (itemAsset == upper ||
+            itemId == upper ||
+            '#$itemId' == upper ||
+            (numericId != null && item.id.trim() == numericId) ||
+            (itemAsset.isNotEmpty && upper.contains(itemAsset))) {
+          return item;
+        }
+      }
+      return null;
+    }
+
+    var matched = findMatch(_allAlatList);
+
+    if (matched == null) {
+      try {
+        final freshRaw = await _katalogService.getAlat();
+        final freshList = freshRaw.map(AlatItem.fromApi).toList();
+        if (mounted) {
+          setState(() => _allAlatList = freshList);
+        }
+        matched = findMatch(freshList);
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+
+    if (matched != null) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => DetailAlatPage(alat: matched!),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Alat dengan kode QR "$code" tidak ditemukan di katalog.'),
+          backgroundColor: const Color(0xFFBA1A1A),
+        ),
+      );
+    }
+  }
+
+  Widget _buildScanQrBanner() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: _openQrScanner,
+          borderRadius: BorderRadius.circular(14),
+          child: Ink(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF00288E), Color(0xFF0D5BB5)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x2600288E),
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.qr_code_scanner_rounded,
+                    color: Colors.white,
+                    size: 25,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Scan QR Alat',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Scan QR untuk meminjam dengan cepat jika sudah sampai di lokasi UKM.',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.88),
+                          fontSize: 11.5,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Scan',
+                        style: TextStyle(
+                          color: Color(0xFF00288E),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      SizedBox(width: 2),
+                      Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 11,
+                        color: Color(0xFF00288E),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Tampilan Tab Katalog (Beranda)
   Widget _buildKatalogTab() {
     final filtered = _filteredAlatList;
@@ -766,6 +944,11 @@ class _KatalogPageState extends State<KatalogPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
+
+                // Kartu Aksi Cepat Scan QR Alat di Lokasi UKM
+                _buildScanQrBanner(),
+
+                const SizedBox(height: 14),
 
                 // Category Chips (Horizontal Scroll)
                 _buildCategoryChips(),
@@ -1219,6 +1402,33 @@ class _KatalogPageState extends State<KatalogPage> {
                       style: const TextStyle(
                         color: Color(0xFF727783),
                         fontSize: 11,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+
+                    // Harga Sewa Barang
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: alat.biayaPinjam > 0
+                            ? const Color(0xFFECFDF5)
+                            : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        alat.biayaPinjam > 0
+                            ? 'Sewa: ${alat.rentalFee}'
+                            : 'Sewa: Gratis (Rp 0)',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: alat.biayaPinjam > 0
+                              ? const Color(0xFF006C49)
+                              : const Color(0xFF475569),
+                        ),
                       ),
                     ),
                   ],
