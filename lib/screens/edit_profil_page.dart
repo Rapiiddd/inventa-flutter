@@ -39,6 +39,8 @@ class _EditProfilPageState extends State<EditProfilPage> {
   // Prodi dropdown
   List<ProdiItem> _prodiList = [];
   ProdiItem? _selectedProdi;
+  int? _initialProdiId;
+  String? _initialProdiNama;
   bool _prodiLoading = true;
   String? _prodiError;
 
@@ -65,9 +67,21 @@ class _EditProfilPageState extends State<EditProfilPage> {
   }
 
   int? get _currentProdiId {
-    final raw = widget.user?['prodi_id'];
+    final raw = _initialProdiId ??
+        widget.user?['prodi_id'] ??
+        SessionService.instance.currentUser?['prodi_id'];
     if (raw == null) return null;
     return int.tryParse(raw.toString());
+  }
+
+  String? get _currentProdiNama {
+    final raw = _initialProdiNama ??
+        widget.user?['program_studi']?.toString() ??
+        widget.user?['prodi']?.toString() ??
+        SessionService.instance.currentUser?['program_studi']?.toString();
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    return (trimmed.isNotEmpty && trimmed != '-') ? trimmed : null;
   }
 
   String get _initials {
@@ -84,7 +98,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
   @override
   void initState() {
     super.initState();
-    FotoProfilService.instance.load(_userId);
+    _initFotoProfil();
 
     final rawNama =
         widget.user?['nama']?.toString() ??
@@ -112,6 +126,19 @@ class _EditProfilPageState extends State<EditProfilPage> {
       text: widget.user?['id_line']?.toString() ?? '',
     );
 
+    final rawProdiId = widget.user?['prodi_id'] ??
+        SessionService.instance.currentUser?['prodi_id'];
+    _initialProdiId =
+        rawProdiId != null ? int.tryParse(rawProdiId.toString()) : null;
+    final rawProdiNama = widget.user?['program_studi']?.toString() ??
+        widget.user?['prodi']?.toString() ??
+        SessionService.instance.currentUser?['program_studi']?.toString();
+    if (rawProdiNama != null &&
+        rawProdiNama.trim().isNotEmpty &&
+        rawProdiNama.trim() != '-') {
+      _initialProdiNama = rawProdiNama.trim();
+    }
+
     _loadProdiList();
   }
 
@@ -130,23 +157,65 @@ class _EditProfilPageState extends State<EditProfilPage> {
       _prodiError = null;
     });
     try {
-      final baseUrl = AuthService.lastBaseUrl;
-      if (baseUrl == null || baseUrl.isEmpty) {
-        throw Exception('URL server tidak ditemukan.');
-      }
+      final baseUrl = AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api';
       final authService = AuthService(baseUrl: baseUrl);
       try {
-        final list = await authService.getProdiList();
+        final token = SessionService.instance.accessToken;
+        final prodiFuture = authService.getProdiList();
+        final meFuture = (token != null && token.isNotEmpty)
+            ? authService.getMe(accessToken: token).catchError((_) => <String, dynamic>{})
+            : Future.value(<String, dynamic>{});
+
+        final list = await prodiFuture;
+        final remoteUser = await meFuture;
+
+        if (remoteUser.isNotEmpty) {
+          final remoteProdiId = remoteUser['prodi_id'] != null
+              ? int.tryParse(remoteUser['prodi_id'].toString())
+              : null;
+          final remoteProdiNama = remoteUser['program_studi']?.toString().trim();
+          if (remoteProdiId != null) {
+            _initialProdiId = remoteProdiId;
+          }
+          if (remoteProdiNama != null &&
+              remoteProdiNama.isNotEmpty &&
+              remoteProdiNama != '-') {
+            _initialProdiNama = remoteProdiNama;
+          }
+          await SessionService.instance.updateUserData(remoteUser);
+        }
+
         if (!mounted) return;
         setState(() {
           _prodiList = list;
           _prodiLoading = false;
-          final currentId = _currentProdiId;
-          if (currentId != null) {
-            try {
-              _selectedProdi = list.firstWhere((p) => p.id == currentId);
-            } catch (_) {
-              _selectedProdi = null;
+
+          // Jika user belum sempat memilih secara manual, pre-select dari DB
+          if (_selectedProdi == null) {
+            final targetId = _currentProdiId;
+            final targetNama = _currentProdiNama?.toLowerCase();
+
+            ProdiItem? matched;
+            if (targetId != null) {
+              for (final p in list) {
+                if (p.id == targetId) {
+                  matched = p;
+                  break;
+                }
+              }
+            }
+            if (matched == null && targetNama != null) {
+              for (final p in list) {
+                if (p.nama.trim().toLowerCase() == targetNama) {
+                  matched = p;
+                  break;
+                }
+              }
+            }
+            if (matched != null) {
+              _selectedProdi = matched;
+              _initialProdiId ??= matched.id;
+              _initialProdiNama ??= matched.nama;
             }
           }
         });
@@ -187,24 +256,85 @@ class _EditProfilPageState extends State<EditProfilPage> {
   }
 
   // ── Foto Profil ───────────────────────────────────────────────────────────
+  Future<void> _initFotoProfil() async {
+    final cached = await FotoProfilService.instance.load(_userId);
+    if (cached != null) return;
+    final rawFoto = widget.user?['foto_profil']?.toString() ??
+        SessionService.instance.currentUser?['foto_profil']?.toString();
+    if (rawFoto != null && rawFoto.isNotEmpty && rawFoto != 'custom_avatar') {
+      await FotoProfilService.instance.loadFromServer(
+        userId: _userId,
+        fotoProfilValue: rawFoto,
+        baseUrl: AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api',
+      );
+    }
+  }
+
   Future<void> _handlePickPhoto(bool hasExistingPhoto) async {
     await FotoProfilService.showPhotoPickerBottomSheet(
       context: context,
       hasExistingPhoto: hasExistingPhoto,
       onPhotoSelected: (bytes, fileName) async {
         await FotoProfilService.instance.save(_userId, bytes);
+        String? errMsg;
+        final token = SessionService.instance.accessToken;
+        final baseUrl = AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api';
+        if (token != null && token.isNotEmpty) {
+          final svc = AuthService(baseUrl: baseUrl);
+          try {
+            final savedName = await svc.updateFotoProfil(
+              profilBytes: bytes,
+              accessToken: token,
+              fileName: fileName,
+            );
+            if (savedName != null) {
+              final resolvedUrl = AuthService.resolveMediaUrl(
+                savedName,
+                baseUrl: baseUrl,
+                defaultFolder: 'profil',
+              );
+              await SessionService.instance.updateUserData({
+                'foto_profil': savedName,
+                if (resolvedUrl != null) 'foto_profil_url': resolvedUrl,
+              });
+              if (resolvedUrl != null) {
+                await FotoProfilService.instance.saveUrl(_userId, resolvedUrl);
+              }
+            }
+          } catch (e) {
+            errMsg = 'Gagal mengunggah ke server: $e';
+          } finally {
+            svc.close();
+          }
+        }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Foto profil berhasil diperbarui'),
-              backgroundColor: InventaColors.success,
-              duration: Duration(seconds: 2),
+            SnackBar(
+              content: Text(errMsg ?? 'Foto profil berhasil diperbarui'),
+              backgroundColor:
+                  errMsg != null ? InventaColors.error : InventaColors.success,
+              duration: const Duration(seconds: 2),
             ),
           );
         }
       },
       onPhotoRemoved: () async {
+        final token = SessionService.instance.accessToken;
+        final baseUrl = AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api';
+        if (token != null && token.isNotEmpty) {
+          final svc = AuthService(baseUrl: baseUrl);
+          try {
+            await svc.deleteFotoProfil(accessToken: token);
+          } catch (_) {
+          } finally {
+            svc.close();
+          }
+        }
         await FotoProfilService.instance.clear(_userId);
+        await SessionService.instance.updateUserData({
+          'foto_profil': null,
+          'foto_profil_url': null,
+        });
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -225,20 +355,27 @@ class _EditProfilPageState extends State<EditProfilPage> {
     setState(() => _isLoading = true);
 
     final waNumber = _waController.text.trim();
+    final currentFotoProfil =
+        SessionService.instance.currentUser?['foto_profil'] ??
+        widget.user?['foto_profil'];
+    final effectiveProdiId = _selectedProdi?.id ?? _initialProdiId;
+    final effectiveProdiNama = _selectedProdi?.nama ?? _currentProdiNama ?? '-';
+    final bool prodiChanged =
+        _selectedProdi != null && _selectedProdi!.id != _initialProdiId;
+
     final updated = {
       'nama': _namaController.text.trim().isNotEmpty
           ? _namaController.text.trim()
           : '-',
       'nim': _nim,
-      'program_studi': _selectedProdi?.nama ?? '-',
-      'prodi_id': _selectedProdi?.id,
+      'program_studi': effectiveProdiNama,
+      'prodi_id': effectiveProdiId,
       'email': _email,
       'no_hp': waNumber.isNotEmpty ? '+62 $waNumber' : '-',
       'id_line': _lineController.text.trim(),
-      'foto_profil':
-          FotoProfilService.instance.fotoNotifier.value != null
-              ? 'custom_avatar'
-              : null,
+      'foto_profil': currentFotoProfil == 'custom_avatar'
+          ? null
+          : currentFotoProfil,
     };
 
     try {
@@ -249,8 +386,8 @@ class _EditProfilPageState extends State<EditProfilPage> {
         userId: _userId,
         email: _email != '-' ? _email : null,
         nim: _nim != '-' ? _nim : null,
-        prodi: _selectedProdi?.nama,
-        jurusan: _selectedProdi?.nama,
+        prodi: effectiveProdiNama != '-' ? effectiveProdiNama : null,
+        jurusan: effectiveProdiNama != '-' ? effectiveProdiNama : null,
       );
       await SessionService.instance.updateUserData(updated);
 
@@ -269,7 +406,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
               accessToken: token,
               nama: updated['nama'] as String?,
               noHp: updated['no_hp'] as String?,
-              prodiId: _selectedProdi?.id,
+              prodiId: prodiChanged ? _selectedProdi!.id : null,
             );
           } finally {
             authService.close();
@@ -585,7 +722,8 @@ class _EditProfilPageState extends State<EditProfilPage> {
   }
 
   Widget _buildProdiDropdown() {
-    final hasValue = _selectedProdi != null;
+    final displayProdi = _selectedProdi?.nama ?? _currentProdiNama;
+    final hasValue = displayProdi != null && displayProdi.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -640,10 +778,10 @@ class _EditProfilPageState extends State<EditProfilPage> {
         ),
         const SizedBox(height: 6),
         FormField<ProdiItem>(
-          key: ValueKey(_selectedProdi?.id),
+          key: ValueKey('${_selectedProdi?.id ?? _initialProdiId ?? ''}_${displayProdi ?? ''}'),
           initialValue: _selectedProdi,
           validator: (_) {
-            if (_selectedProdi == null) {
+            if (!hasValue && _initialProdiId == null) {
               return 'Program studi wajib dipilih.';
             }
             return null;
@@ -679,32 +817,37 @@ class _EditProfilPageState extends State<EditProfilPage> {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: _prodiLoading
-                              ? const Text(
-                                  'Memuat daftar program studi...',
-                                  style: TextStyle(
+                          child: hasValue
+                              ? Text(
+                                  displayProdi,
+                                  style: const TextStyle(
                                     fontSize: 12.5,
-                                    color: Color(0xFF94A3B8),
-                                  ),
-                                )
-                              : Text(
-                                  hasValue
-                                      ? _selectedProdi!.nama
-                                      : (_prodiError ?? 'Pilih Program Studi'),
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: hasValue
-                                        ? FontWeight.w700
-                                        : FontWeight.normal,
-                                    color: hasValue
-                                        ? const Color(0xFF111C2D)
-                                        : (_prodiError != null
-                                            ? const Color(0xFFEF520A)
-                                            : const Color(0xFF94A3B8)),
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF111C2D),
                                   ),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                ),
+                                )
+                              : _prodiLoading
+                                  ? const Text(
+                                      'Memuat daftar program studi...',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: Color(0xFF94A3B8),
+                                      ),
+                                    )
+                                  : Text(
+                                      _prodiError ?? 'Pilih Program Studi',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.normal,
+                                        color: _prodiError != null
+                                            ? const Color(0xFFEF520A)
+                                            : const Color(0xFF94A3B8),
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                         ),
                         const SizedBox(width: 6),
                         const Icon(
