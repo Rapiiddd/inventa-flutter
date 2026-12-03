@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 import '../services/auth_service.dart';
@@ -53,11 +54,98 @@ class _ProfilPageState extends State<ProfilPage> {
   void initState() {
     super.initState();
     _initUserData();
+    FotoProfilService.instance.fotoNotifier.addListener(_onFotoNotifierChanged);
     _loadAcademicFromPrefs();
     _loadFotoKtm();
     _loadFotoProfil();
+    _syncProfileFromServer();
     _loadPasswordUpdatedAt();
     _loadStatistikPeminjaman();
+  }
+
+  @override
+  void dispose() {
+    FotoProfilService.instance.fotoNotifier.removeListener(_onFotoNotifierChanged);
+    super.dispose();
+  }
+
+  void _onFotoNotifierChanged() {
+    if (!mounted) return;
+    final latest = FotoProfilService.instance.fotoNotifier.value;
+    if (_fotoProfil != latest) {
+      setState(() => _fotoProfil = latest);
+    }
+  }
+
+  Future<void> _syncProfileFromServer() async {
+    final token = SessionService.instance.accessToken;
+    if (token == null || token.isEmpty) return;
+
+    final baseUrl = AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api';
+    final ownedSvc = widget.authService == null
+        ? AuthService(baseUrl: baseUrl)
+        : null;
+    final svc = widget.authService ?? ownedSvc!;
+
+    try {
+      final remoteUser = await svc.getMe(accessToken: token);
+      if (remoteUser.isEmpty || !mounted) return;
+
+      await SessionService.instance.updateUserData(remoteUser);
+
+      final serverFotoProfil = remoteUser['foto_profil']?.toString();
+      final serverFotoProfilUrl = remoteUser['foto_profil_url']?.toString();
+      final serverFotoKtm = remoteUser['foto_ktm']?.toString();
+
+      setState(() {
+        if (remoteUser['nama'] != null && remoteUser['nama'].toString().trim().isNotEmpty) {
+          _userData['nama'] = remoteUser['nama'].toString().trim();
+        }
+        if (remoteUser['no_hp'] != null && remoteUser['no_hp'].toString().trim().isNotEmpty) {
+          _userData['no_hp'] = remoteUser['no_hp'].toString().trim();
+        }
+        if (remoteUser['prodi_id'] != null) {
+          _userData['prodi_id'] = remoteUser['prodi_id'];
+        }
+        if (remoteUser['program_studi'] != null &&
+            remoteUser['program_studi'].toString().trim().isNotEmpty) {
+          _userData['program_studi'] = remoteUser['program_studi'].toString().trim();
+        }
+        _userData['foto_profil'] =
+            (serverFotoProfil != null && serverFotoProfil.trim().isNotEmpty)
+                ? serverFotoProfil.trim()
+                : null;
+        if (serverFotoKtm != null && serverFotoKtm.trim().isNotEmpty) {
+          _userData['foto_ktm'] = serverFotoKtm.trim();
+        }
+      });
+
+      final effectiveProfilSource =
+          (serverFotoProfilUrl != null && serverFotoProfilUrl.trim().isNotEmpty)
+              ? serverFotoProfilUrl.trim()
+              : serverFotoProfil;
+
+      if (effectiveProfilSource != null && effectiveProfilSource.isNotEmpty) {
+        final bytes = await FotoProfilService.instance.loadFromServer(
+          userId: _userId,
+          fotoProfilValue: effectiveProfilSource,
+          baseUrl: baseUrl,
+        );
+        if (bytes != null && mounted) {
+          setState(() => _fotoProfil = bytes);
+        }
+      }
+
+      if (_fotoKtmBytes == null &&
+          serverFotoKtm != null &&
+          serverFotoKtm.trim().isNotEmpty) {
+        await _loadFotoKtm();
+      }
+    } catch (_) {
+      // Abaikan apabila sedang offline
+    } finally {
+      ownedSvc?.close();
+    }
   }
 
   Future<void> _loadPasswordUpdatedAt() async {
@@ -168,6 +256,7 @@ class _ProfilPageState extends State<ProfilPage> {
       'id': user['id'] ?? user['userId'],
       'nama': (rawNama != null && rawNama.trim().isNotEmpty && rawNama != '-') ? rawNama.trim() : '-',
       'nim': (rawNim != null && rawNim.trim().isNotEmpty && rawNim != '-') ? rawNim.trim() : '-',
+      'prodi_id': user['prodi_id'] ?? SessionService.instance.currentUser?['prodi_id'],
       'program_studi': (rawProdi != null && rawProdi.trim().isNotEmpty && rawProdi != '-') ? rawProdi.trim() : '-',
       'jurusan': (rawJurusan != null && rawJurusan.trim().isNotEmpty && rawJurusan != '-') ? rawJurusan.trim() : '-',
       'semester': (rawSemester != null && rawSemester.trim().isNotEmpty && rawSemester.trim() != '-') ? rawSemester.trim() : null,
@@ -185,22 +274,48 @@ class _ProfilPageState extends State<ProfilPage> {
   Future<void> _loadFotoKtm() async {
     final rawFoto = _userData['foto_ktm']?.toString();
     if (rawFoto != null && rawFoto.isNotEmpty) {
-      try {
-        String cleanBase64 = rawFoto;
-        if (cleanBase64.contains(',')) {
-          cleanBase64 = cleanBase64.split(',').last;
+      // Jika berupa nama file / URL dari server (mis. 5_1733000000.jpg)
+      final isLikelyFileOrUrl = rawFoto.startsWith('http') ||
+          rawFoto.endsWith('.jpg') ||
+          rawFoto.endsWith('.jpeg') ||
+          rawFoto.endsWith('.png') ||
+          rawFoto.contains('/');
+      if (isLikelyFileOrUrl) {
+        final ktmUrl = AuthService.resolveMediaUrl(
+          rawFoto,
+          defaultFolder: 'foto_ktm',
+        );
+        if (ktmUrl != null) {
+          try {
+            final resp = await http
+                .get(Uri.parse(ktmUrl))
+                .timeout(const Duration(seconds: 15));
+            if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+              if (mounted) {
+                setState(() => _fotoKtmBytes = resp.bodyBytes);
+              }
+              return;
+            }
+          } catch (_) {}
         }
-        cleanBase64 = cleanBase64.replaceAll(RegExp(r'\s+'), '');
-        final bytes = base64Decode(cleanBase64);
-        if (bytes.isNotEmpty) {
-          if (mounted) {
-            setState(() {
-              _fotoKtmBytes = bytes;
-            });
+      } else {
+        try {
+          String cleanBase64 = rawFoto;
+          if (cleanBase64.contains(',')) {
+            cleanBase64 = cleanBase64.split(',').last;
           }
-          return;
-        }
-      } catch (_) {}
+          cleanBase64 = cleanBase64.replaceAll(RegExp(r'\s+'), '');
+          final bytes = base64Decode(cleanBase64);
+          if (bytes.isNotEmpty) {
+            if (mounted) {
+              setState(() {
+                _fotoKtmBytes = bytes;
+              });
+            }
+            return;
+          }
+        } catch (_) {}
+      }
     }
 
     // Cek juga dari EncryptedSharedPreferences bila tersimpan saat register/sesi sebelumnya
@@ -238,17 +353,33 @@ class _ProfilPageState extends State<ProfilPage> {
   /// File disimpan di storage server.
   /// Prioritas: cache bytes lokal → URL server (foto_profil dari DB)
   Future<void> _loadFotoProfil() async {
+    final baseUrl = AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api';
+    final fotoProfilValue = _userData['foto_profil']?.toString();
+
     // 1. Coba dari cache SharedPreferences lokal
     final cachedBytes = await FotoProfilService.instance.load(_userId);
     if (cachedBytes != null && mounted) {
       setState(() => _fotoProfil = cachedBytes);
+      // Tetap perbarui URL notifier jika ada nilai dari DB
+      if (fotoProfilValue != null &&
+          fotoProfilValue.isNotEmpty &&
+          fotoProfilValue != 'custom_avatar') {
+        final resolved = AuthService.resolveMediaUrl(
+          fotoProfilValue,
+          baseUrl: baseUrl,
+          defaultFolder: 'profil',
+        );
+        if (resolved != null) {
+          await FotoProfilService.instance.saveUrl(_userId, resolved);
+        }
+      }
       return;
     }
 
-    // 2. Coba dari kolom foto_profil (nama file / URL dari server)
-    final fotoProfilValue = _userData['foto_profil']?.toString();
-    if (fotoProfilValue != null && fotoProfilValue.isNotEmpty) {
-      final baseUrl = AuthService.lastBaseUrl ?? '';
+    // 2. Coba dari kolom foto_profil (nama file / path / URL dari server DB)
+    if (fotoProfilValue != null &&
+        fotoProfilValue.isNotEmpty &&
+        fotoProfilValue != 'custom_avatar') {
       final bytes = await FotoProfilService.instance.loadFromServer(
         userId: _userId,
         fotoProfilValue: fotoProfilValue,
@@ -266,7 +397,9 @@ class _ProfilPageState extends State<ProfilPage> {
   Future<void> _pickAndUploadFotoProfil() async {
     await FotoProfilService.showPhotoPickerBottomSheet(
       context: context,
-      hasExistingPhoto: _fotoProfil != null,
+      hasExistingPhoto: _fotoProfil != null ||
+          (_userData['foto_profil'] != null &&
+              _userData['foto_profil'] != 'custom_avatar'),
       onPhotoSelected: (Uint8List bytes, String fileName) async {
         // Preview sementara
         if (mounted) {
@@ -281,32 +414,43 @@ class _ProfilPageState extends State<ProfilPage> {
 
         // Upload ke server
         String? serverMsg;
+        final baseUrl = AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api';
+        final ownedSvc = widget.authService == null
+            ? AuthService(baseUrl: baseUrl)
+            : null;
         try {
           final token = SessionService.instance.accessToken;
-          final svc = widget.authService;
-          if (svc != null && token != null && token.isNotEmpty) {
+          final svc = widget.authService ?? ownedSvc!;
+          if (token != null && token.isNotEmpty) {
             final namaFile = await svc.updateFotoProfil(
               profilBytes: bytes,
               accessToken: token,
               fileName: fileName,
             );
             if (namaFile != null) {
-              // Perbarui kolom foto_profil di sesi lokal
-              await SessionService.instance.updateUserData({'foto_profil': namaFile});
+              final resolvedUrl = AuthService.resolveMediaUrl(
+                namaFile,
+                baseUrl: baseUrl,
+                defaultFolder: 'profil',
+              );
+              await SessionService.instance.updateUserData({
+                'foto_profil': namaFile,
+                if (resolvedUrl != null) 'foto_profil_url': resolvedUrl,
+              });
               if (mounted) {
                 setState(() => _userData['foto_profil'] = namaFile);
               }
-              // Simpan URL server ke cache
-              final baseUrl = AuthService.lastBaseUrl ?? '';
-              final cleanBase = baseUrl.replaceFirst(RegExp(r'/api.*$'), '');
-              final url = '$cleanBase/storage/profil/$namaFile';
-              await FotoProfilService.instance.saveUrl(_userId, url);
+              if (resolvedUrl != null) {
+                await FotoProfilService.instance.saveUrl(_userId, resolvedUrl);
+              }
             }
           } else {
             serverMsg = 'Token tidak ditemukan, foto hanya disimpan lokal.';
           }
         } catch (e) {
           serverMsg = 'Upload gagal: $e';
+        } finally {
+          ownedSvc?.close();
         }
 
         if (mounted) {
@@ -314,15 +458,34 @@ class _ProfilPageState extends State<ProfilPage> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(serverMsg ?? 'Foto profil berhasil diperbarui.'),
-              backgroundColor:
-                  serverMsg != null ? const Color(0xFFD92D20) : const Color(0xFF12B76A),
+              backgroundColor: serverMsg != null
+                  ? const Color(0xFFD92D20)
+                  : const Color(0xFF12B76A),
               duration: const Duration(seconds: 2),
             ),
           );
         }
       },
       onPhotoRemoved: () async {
+        final token = SessionService.instance.accessToken;
+        final baseUrl = AuthService.lastBaseUrl ?? 'http://127.0.0.1:8000/api';
+        final ownedSvc = widget.authService == null
+            ? AuthService(baseUrl: baseUrl)
+            : null;
+        try {
+          final svc = widget.authService ?? ownedSvc!;
+          if (token != null && token.isNotEmpty) {
+            await svc.deleteFotoProfil(accessToken: token);
+          }
+        } catch (_) {
+        } finally {
+          ownedSvc?.close();
+        }
         await FotoProfilService.instance.clear(_userId);
+        await SessionService.instance.updateUserData({
+          'foto_profil': null,
+          'foto_profil_url': null,
+        });
         if (mounted) {
           setState(() {
             _fotoProfil = null;
@@ -701,8 +864,7 @@ class _ProfilPageState extends State<ProfilPage> {
                           child: ElevatedButton.icon(
                             onPressed: () async {
                               final bytesToSave = tempPhotoBytes!;
-                              await FotoProfilService.instance.save(_userId, bytesToSave);
-                              // Simpan juga ke EncryptedSharedPreferences dan state lokal foto_ktm
+                              // Simpan ke EncryptedSharedPreferences dan state lokal foto_ktm (terpisah dari foto_profil)
                               try {
                                 final prefs = EncryptedSharedPreferences();
                                 final b64 = base64Encode(bytesToSave);
@@ -1050,14 +1212,36 @@ class _ProfilPageState extends State<ProfilPage> {
                                   height: 58,
                                   fit: BoxFit.cover,
                                 )
-                              : Text(
-                                  initials,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    color: Colors.white,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
+                              : (AuthService.resolveMediaUrl(
+                                        _userData['foto_profil']?.toString(),
+                                        defaultFolder: 'profil',
+                                      ) !=
+                                      null)
+                                  ? Image.network(
+                                      AuthService.resolveMediaUrl(
+                                        _userData['foto_profil']?.toString(),
+                                        defaultFolder: 'profil',
+                                      )!,
+                                      width: 58,
+                                      height: 58,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Text(
+                                        initials,
+                                        style: GoogleFonts.plusJakartaSans(
+                                          color: Colors.white,
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    )
+                                  : Text(
+                                      initials,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: Colors.white,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
                     ),
                   ),
                   // Badge kamera (ubah foto profil)
